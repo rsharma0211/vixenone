@@ -101,18 +101,33 @@ list_bucket_prefix() {
   printf '%s\n' "$out" | grep -E '^gs://' || true
 }
 
+report_download_failure() {
+  local reason="$1"
+  local bucket_obj="$2"
+  local rel_dest="$3"
+  {
+    echo "Error: ${reason}"
+    echo "Bucket object kept at: ${bucket_obj}"
+    echo "Run these from the repo root."
+    echo "  ./scripts/cloud-tools.sh gcloud storage cp \"${bucket_obj}\" \"${rel_dest}\""
+    echo "  ./scripts/cloud-tools.sh gcloud storage rm \"${bucket_obj}\""
+  } >&2
+}
+
 download_new_object() {
   local prefix="$1"
   local local_name="$2"
   local before_list="$3"
   local after_list="$4"
   local exports_dir="${REPO_ROOT}/exports"
-  local final_path="${exports_dir}/${local_name}"
+  local rel_final_path="exports/${local_name}"
+  local rel_tmp_path="exports/.${local_name}.$$.tmp"
+  local final_path="${REPO_ROOT}/${rel_final_path}"
 
   if [ "$DRY_RUN" = "1" ]; then
-    echo "[dry-run] mkdir -p ${exports_dir}"
-    run_cloud_cmd gcloud storage cp "gs://${PROD_BUCKET}/ops-exports/${prefix}/<new-object>" "${final_path}.tmp"
-    echo "[dry-run] mv ${final_path}.tmp ${final_path}"
+    echo "[dry-run] mkdir -p exports"
+    run_cloud_cmd gcloud storage cp "gs://${PROD_BUCKET}/ops-exports/${prefix}/<new-object>" "${rel_tmp_path}"
+    echo "[dry-run] mv ${rel_tmp_path} ${rel_final_path}"
     run_cloud_cmd gcloud storage rm "gs://${PROD_BUCKET}/ops-exports/${prefix}/<new-object>"
     return 0
   fi
@@ -138,20 +153,37 @@ download_new_object() {
   local new_obj="${new_objs[0]}"
 
   mkdir -p "${exports_dir}"
-  TMP_FILE="${exports_dir}/.${local_name}.$$.tmp"
-  if "${CLOUD_TOOLS}" gcloud storage cp "${new_obj}" "${TMP_FILE}"; then
-    mv "${TMP_FILE}" "${final_path}"
-    TMP_FILE=""
-    echo "Downloaded ${new_obj} -> exports/${local_name}"
-  else
+  TMP_FILE="${REPO_ROOT}/${rel_tmp_path}"
+  if ! "${CLOUD_TOOLS}" gcloud storage cp "${new_obj}" "${rel_tmp_path}"; then
     rm -f "${TMP_FILE}"
     TMP_FILE=""
-    echo "Error: Failed to download ${new_obj}" >&2
+    report_download_failure "Failed to download ${new_obj}" "${new_obj}" "${rel_final_path}"
     exit 1
   fi
 
+  if [ ! -s "${TMP_FILE}" ]; then
+    rm -f "${TMP_FILE}"
+    TMP_FILE=""
+    report_download_failure "Download command succeeded, but file is missing or empty at ${rel_tmp_path}" "${new_obj}" "${rel_final_path}"
+    exit 1
+  fi
+
+  if ! mv "${TMP_FILE}" "${final_path}"; then
+    rm -f "${TMP_FILE}"
+    TMP_FILE=""
+    report_download_failure "Failed to move ${rel_tmp_path} to ${rel_final_path}" "${new_obj}" "${rel_final_path}"
+    exit 1
+  fi
+  TMP_FILE=""
+  echo "Downloaded ${new_obj} -> ${rel_final_path}"
+
   if ! "${CLOUD_TOOLS}" gcloud storage rm "${new_obj}"; then
-    echo "Error: Failed to delete ${new_obj}. Delete this file from the bucket by hand." >&2
+    {
+      echo "Error: Failed to delete ${new_obj}. Local file kept at ${rel_final_path}."
+      echo "Bucket object kept at: ${new_obj}"
+      echo "Run these from the repo root."
+      echo "  ./scripts/cloud-tools.sh gcloud storage rm \"${new_obj}\""
+    } >&2
     exit 1
   fi
 }
@@ -228,17 +260,41 @@ check_prepare_max_retries() {
     run_cloud_cmd gcloud run jobs describe vixenone-prepare \
       --project "${PROD_PROJECT_ID}" \
       --region "${PROD_REGION}" \
-      --format="value(template.template.maxRetries)"
+      --format="value(spec.template.spec.template.spec.containers[0].image)"
+    run_cloud_cmd gcloud run jobs describe vixenone-prepare \
+      --project "${PROD_PROJECT_ID}" \
+      --region "${PROD_REGION}" \
+      --format="value(spec.template.spec.template.spec.maxRetries)"
     return 0
   fi
 
-  local max_retries
-  max_retries=$("${CLOUD_TOOLS}" gcloud run jobs describe vixenone-prepare \
+  local image=""
+  if ! image=$("${CLOUD_TOOLS}" gcloud run jobs describe vixenone-prepare \
     --project "${PROD_PROJECT_ID}" \
     --region "${PROD_REGION}" \
-    --format="value(template.template.maxRetries)")
-  max_retries=$(echo "$max_retries" | tr -d '\r\n[:space:]')
-  if [ "${max_retries:-}" != "0" ]; then
+    --format="value(spec.template.spec.template.spec.containers[0].image)"); then
+    echo "Error: Failed to describe vixenone-prepare job. Refusing to run ${COMMAND}." >&2
+    exit 1
+  fi
+  image=$(printf '%s' "$image" | tr -d '\r\n[:space:]')
+  if [ -z "$image" ]; then
+    echo "Error: vixenone-prepare job image not found (job missing or unexpected format). Refusing to run ${COMMAND}." >&2
+    exit 1
+  fi
+
+  local max_retries=""
+  if ! max_retries=$("${CLOUD_TOOLS}" gcloud run jobs describe vixenone-prepare \
+    --project "${PROD_PROJECT_ID}" \
+    --region "${PROD_REGION}" \
+    --format="value(spec.template.spec.template.spec.maxRetries)"); then
+    echo "Error: Failed to describe vixenone-prepare job. Refusing to run ${COMMAND}." >&2
+    exit 1
+  fi
+  max_retries=$(printf '%s' "$max_retries" | tr -d '\r\n[:space:]')
+  if [ -z "$max_retries" ]; then
+    max_retries="0"
+  fi
+  if [ "$max_retries" != "0" ]; then
     echo "Error: vixenone-prepare maxRetries is '${max_retries}' (must be 0). Refusing to run ${COMMAND}." >&2
     exit 1
   fi
