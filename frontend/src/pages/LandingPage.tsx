@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { ROLE_LABELS } from '@/lib/auth/roles';
+import { TRIAL_COPY } from '@/lib/trialConfig';
+import { TrialEnquiryDialog } from '@/components/TrialEnquiryDialog';
 import { Button } from '@/components/ui/button';
 import {
   Accordion,
@@ -266,6 +268,7 @@ export const LandingPage: React.FC = () => {
 
   // Who it's for mobile carousel state
   const [roleIndex, setRoleIndex] = useState(0);
+  const [trialModalOpen, setTrialModalOpen] = useState(false);
 
   return (
     <div className="min-h-screen bg-background text-text flex flex-col overflow-x-clip">
@@ -339,9 +342,9 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => navigate('/sign-up')}
+                  onClick={() => setTrialModalOpen(true)}
                 >
-                  Sign up
+                  {TRIAL_COPY.requestTrialCta}
                 </Button>
               </>
             )}
@@ -367,6 +370,12 @@ export const LandingPage: React.FC = () => {
                 </h1>
               </Reveal>
 
+              <Reveal delay={90} reducedMotion={prefersReducedMotion}>
+                <p className="text-base font-medium text-text">
+                  {TRIAL_COPY.heroLine}
+                </p>
+              </Reveal>
+
               <Reveal delay={120} reducedMotion={prefersReducedMotion}>
                 <p className="text-lg text-muted leading-relaxed max-w-xl">
                   Upload your requirements and 2–3 proposals. VixenOne shows what each vendor committed to, what's missing, what it really costs, and what to ask next.
@@ -378,9 +387,9 @@ export const LandingPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="lg"
-                    onClick={() => navigate('/sign-up')}
+                    onClick={() => setTrialModalOpen(true)}
                   >
-                    Sign up
+                    {TRIAL_COPY.requestTrialCta}
                   </Button>
                   <Button
                     variant="secondary"
@@ -794,7 +803,7 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   className="w-full"
-                  onClick={() => navigate('/sign-up')}
+                  onClick={() => setTrialModalOpen(true)}
                 >
                   Get started
                 </Button>
@@ -811,7 +820,7 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   className="w-full"
-                  onClick={() => navigate('/sign-up')}
+                  onClick={() => setTrialModalOpen(true)}
                 >
                   Get started
                 </Button>
@@ -1028,6 +1037,8 @@ export const LandingPage: React.FC = () => {
       >
         <ArrowUp className="h-5 w-5 text-navy" aria-hidden="true" />
       </button>
+
+      <TrialEnquiryDialog open={trialModalOpen} onOpenChange={setTrialModalOpen} />
     </div>
   );
 };

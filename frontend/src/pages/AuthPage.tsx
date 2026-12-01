@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { UserRole, ROLE_LABELS, USER_ROLES } from '@/lib/auth/roles';
+import { TRIAL_STORAGE_KEYS } from '@/lib/trialConfig';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -52,6 +53,26 @@ export const AuthPage: React.FC = () => {
       }
     }
   }, [user, authLoading, navigate]);
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(location.search);
+      const leadId = params.get('lead_id')?.trim();
+      if (leadId) {
+        sessionStorage.setItem(TRIAL_STORAGE_KEYS.leadId, leadId);
+      }
+      const savedName = sessionStorage.getItem(TRIAL_STORAGE_KEYS.fullName);
+      const savedEmail = sessionStorage.getItem(TRIAL_STORAGE_KEYS.email);
+      if (savedName) {
+        setSignUpName((prev) => prev || savedName);
+      }
+      if (savedEmail) {
+        setSignUpEmail((prev) => prev || savedEmail);
+      }
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }, [location.search]);
 
   useEffect(() => {
     if (location.pathname === '/sign-up') {

@@ -11,8 +11,10 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { apiClient } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/AuthContext';
 import { getEvaluationEntryPath } from '@/lib/evaluationRouting';
 import { EVALUATION_CHANGED_EVENT } from '@/lib/events';
+import { getNewEvaluationDisabledReason } from '@/lib/plan';
 import type { EvaluationSummaryResponse } from '@/lib/types';
 
 interface SidebarProps {
@@ -22,6 +24,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { profile } = useAuth();
+  const newEvalDisabledReason = getNewEvaluationDisabledReason(profile?.plan);
 
   const [recentEvaluations, setRecentEvaluations] = useState<EvaluationSummaryResponse[]>([]);
 
@@ -78,23 +82,39 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
               <TooltipTrigger asChild>
                 <button
                   type="button"
+                  disabled={Boolean(newEvalDisabledReason)}
                   onClick={() => navigate('/evaluations/new')}
-                  className="w-10 h-10 mx-auto rounded-lg bg-accent text-navy font-semibold flex items-center justify-center hover:bg-accent-hover transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  className={cn(
+                    "w-10 h-10 mx-auto rounded-lg bg-accent text-navy font-semibold flex items-center justify-center hover:bg-accent-hover transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-ring",
+                    newEvalDisabledReason && "opacity-50 cursor-not-allowed hover:bg-accent"
+                  )}
                 >
                   <Plus className="w-5 h-5 stroke-[2.5]" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="right">New evaluation</TooltipContent>
+              <TooltipContent side="right">
+                {newEvalDisabledReason
+                  ? `New evaluation — ${newEvalDisabledReason}`
+                  : 'New evaluation'}
+              </TooltipContent>
             </Tooltip>
           ) : (
-            <Button
-              variant="primary"
-              onClick={() => navigate('/evaluations/new')}
-              className="w-full justify-center gap-1.5 font-semibold"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>New evaluation</span>
-            </Button>
+            <div>
+              <Button
+                variant="primary"
+                disabled={Boolean(newEvalDisabledReason)}
+                onClick={() => navigate('/evaluations/new')}
+                className="w-full justify-center gap-1.5 font-semibold"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>New evaluation</span>
+              </Button>
+              {newEvalDisabledReason && (
+                <p className="mt-1.5 text-xs text-muted text-center">
+                  {newEvalDisabledReason}
+                </p>
+              )}
+            </div>
           )}
 
           {/* Navigation Items */}

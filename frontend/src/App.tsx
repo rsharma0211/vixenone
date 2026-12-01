@@ -4,6 +4,7 @@ import { RequireAuth } from '@/components/auth/RequireAuth';
 import { AppShell } from '@/components/layout/AppShell';
 import { EvaluationLayout } from '@/components/layout/EvaluationLayout';
 import { LandingPage } from '@/pages/LandingPage';
+import { PrivacyPage } from '@/pages/PrivacyPage';
 import { AuthPage } from '@/pages/AuthPage';
 import { DevComponentsPage } from '@/pages/DevComponentsPage';
 import { EvaluationsListPage } from '@/pages/EvaluationsListPage';
@@ -19,6 +20,10 @@ const router = createBrowserRouter([
   {
     path: '/',
     element: <LandingPage />,
+  },
+  {
+    path: '/privacy',
+    element: <PrivacyPage />,
   },
   {
     path: '/sign-in',

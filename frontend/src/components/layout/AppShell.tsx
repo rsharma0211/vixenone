@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { AskVixenWidget } from '@/components/chat/AskVixenWidget';
+import { PlanBanner } from '@/components/PlanBanner';
 
 interface DrawerContextType {
   openDrawer: (title?: string, content?: React.ReactNode) => void;
@@ -85,6 +86,7 @@ export const AppShell: React.FC = () => {
                 : "max-w-[1200px] mx-auto px-6 pt-8 pb-12"
             )}
           >
+            <PlanBanner />
             <Outlet />
           </div>
         </main>

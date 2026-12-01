@@ -9,8 +9,9 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { auth, googleProvider, initFirebaseAuth } from '@/lib/firebase';
-import { apiClient, UserProfile } from '@/lib/api/client';
+import { apiClient, ApiHttpError, UserProfile } from '@/lib/api/client';
 import { UserRole } from '@/lib/auth/roles';
+import { TRIAL_STORAGE_KEYS } from '@/lib/trialConfig';
 
 interface AuthContextValue {
   user: User | null;
@@ -31,6 +32,49 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+let activeClaimLeadId: string | null = null;
+const completedClaimLeadIds = new Set<string>();
+
+function clearTrialStorage(): void {
+  try {
+    sessionStorage.removeItem(TRIAL_STORAGE_KEYS.leadId);
+    sessionStorage.removeItem(TRIAL_STORAGE_KEYS.fullName);
+    sessionStorage.removeItem(TRIAL_STORAGE_KEYS.email);
+  } catch {
+    // Ignore sessionStorage errors
+  }
+}
+
+async function claimStoredTrialLead(): Promise<void> {
+  let leadId: string | null = null;
+  try {
+    leadId = sessionStorage.getItem(TRIAL_STORAGE_KEYS.leadId);
+  } catch {
+    return;
+  }
+  if (!leadId) return;
+  if (activeClaimLeadId === leadId || completedClaimLeadIds.has(leadId)) {
+    return;
+  }
+
+  activeClaimLeadId = leadId;
+  try {
+    await apiClient.claimTrialEnquiry(leadId);
+    completedClaimLeadIds.add(leadId);
+    clearTrialStorage();
+  } catch (err: unknown) {
+    if (err instanceof ApiHttpError) {
+      completedClaimLeadIds.add(leadId);
+      clearTrialStorage();
+    }
+    // On network error, keep session storage for the next sign-in and never show an error.
+  } finally {
+    if (activeClaimLeadId === leadId) {
+      activeClaimLeadId = null;
+    }
+  }
+}
 
 export function getInitials(name?: string | null): string {
   if (!name || !name.trim()) return 'U';
@@ -70,6 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {
+        await claimStoredTrialLead();
         await fetchProfile(firebaseUser);
       } else {
         setProfile(null);

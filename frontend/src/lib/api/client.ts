@@ -32,12 +32,48 @@ const BASE_URL = (
   import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '')
 ).replace(/\/$/, '');
 
+export type PlanType = 'trial' | 'paid' | 'internal' | 'ended';
+
+export interface UserPlan {
+  plan: PlanType;
+  trial_ends_at?: string | null;
+  days_left?: number | null;
+  evaluations_used: number;
+  evaluation_limit?: number | null;
+  limit_resets_at?: string | null;
+}
+
 export interface UserProfile {
   id?: string;
   uid?: string;
   email: string;
   display_name: string;
   role?: UserRole;
+  plan?: UserPlan;
+}
+
+export type TrialCountry = 'india' | 'uae' | 'other';
+export type TrialEvaluationArea =
+  | 'housekeeping'
+  | 'maintenance'
+  | 'security'
+  | 'other_procurement';
+
+export interface TrialEnquiryPayload {
+  full_name: string;
+  company_name: string;
+  email: string;
+  phone: string;
+  designation: string;
+  country: TrialCountry;
+  evaluation_area: TrialEvaluationArea;
+  consent: boolean;
+  website: string;
+}
+
+export interface TrialEnquiryResponse {
+  lead_id: string;
+  reference: string;
 }
 
 export interface UserProfileUpdatePayload {
@@ -47,11 +83,20 @@ export interface UserProfileUpdatePayload {
 
 export class ApiHttpError extends Error {
   public status: number;
+  public code?: string;
+  public detail?: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    detail?: unknown
+  ) {
     super(message);
     this.name = 'ApiHttpError';
     this.status = status;
+    this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -162,12 +207,22 @@ class ApiClient {
       }
 
       const errorObj = errorBody as { detail?: unknown } | null;
-      const detailMsg = errorObj?.detail
-        ? (typeof errorObj.detail === 'string'
-            ? errorObj.detail
-            : JSON.stringify(errorObj.detail))
-        : `${response.status} ${response.statusText}`;
-      throw new ApiHttpError(detailMsg, response.status);
+      const rawDetail = errorObj?.detail;
+      let detailCode: string | undefined;
+      let detailMsg: string;
+      if (rawDetail && typeof rawDetail === 'object' && !Array.isArray(rawDetail)) {
+        const obj = rawDetail as Record<string, unknown>;
+        detailCode = typeof obj.code === 'string' ? obj.code : undefined;
+        detailMsg =
+          typeof obj.message === 'string'
+            ? obj.message
+            : JSON.stringify(rawDetail);
+      } else if (typeof rawDetail === 'string') {
+        detailMsg = rawDetail;
+      } else {
+        detailMsg = `${response.status} ${response.statusText}`;
+      }
+      throw new ApiHttpError(detailMsg, response.status, detailCode, rawDetail);
     }
 
     return response.json();
@@ -585,6 +640,35 @@ class ApiClient {
       body: JSON.stringify(payload),
     });
     return this.handleResponse<ChatTurnResponse>(response);
+  }
+
+  // --- Trial Enquiries ---
+  async createTrialEnquiry(
+    payload: TrialEnquiryPayload
+  ): Promise<TrialEnquiryResponse> {
+    const response = await fetch(`${BASE_URL}/api/trial-enquiries`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse<TrialEnquiryResponse>(response);
+  }
+
+  async claimTrialEnquiry(leadId: string): Promise<void> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(
+      `${BASE_URL}/api/trial-enquiries/${encodeURIComponent(leadId)}/claim`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+      }
+    );
+    await this.handleResponse<void>(response);
   }
 }
 

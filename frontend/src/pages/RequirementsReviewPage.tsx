@@ -11,6 +11,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { apiClient, ApiHttpError, ApiValidationError } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/AuthContext';
+import { extractPlanError } from '@/lib/plan';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -121,6 +123,7 @@ function mapItemToEditableRow(item: RequirementItem, idx: number): EditableRequi
 export const RequirementsReviewPage: React.FC = () => {
   const { id: evaluationId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { refreshProfile } = useAuth();
   const outletContext = useOutletContext<EvaluationLayoutContext | undefined>();
   const evaluation = outletContext?.evaluationDetail ?? null;
 
@@ -482,7 +485,11 @@ export const RequirementsReviewPage: React.FC = () => {
         navigate(`/evaluations/${evaluationId}/comparison`);
       }
     } catch (err: unknown) {
-      if (err instanceof ApiValidationError) {
+      const planError = extractPlanError(err);
+      if (planError) {
+        setAnalyseError(planError.message);
+        void refreshProfile();
+      } else if (err instanceof ApiValidationError) {
         setAnalyseError(err.message);
       } else if (err instanceof ApiHttpError) {
         const lower = err.message.toLowerCase();
