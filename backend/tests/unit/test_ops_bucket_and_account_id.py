@@ -1,9 +1,10 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 import uuid
 
 import pytest
+from sqlalchemy import select
 
 from app.cli.change_plan import main as change_plan_main
 from app.cli.export_accounts_csv import main as export_accounts_main
@@ -11,7 +12,7 @@ from app.cli.export_leads_csv import main as export_leads_main
 from app.core import clock
 from app.core.database import async_session
 from app.models.company import Company
-from app.models.trial import TrialLead
+from app.models.trial import FunnelEvent, TrialLead
 from app.models.user import User
 from app.schemas.user import UserRole
 from app.services import ops_output
@@ -615,3 +616,118 @@ def test_exports_to_bucket_upload_failure_exit_2_no_csv_on_stdout(monkeypatch, c
         assert marker_email not in captured.out
         assert marker_company not in captured.out
         assert "Traceback" not in captured.err
+
+
+def test_change_plan_mark_internal_cli_and_bucket(monkeypatch, capsys):
+    fixed_now = datetime(2026, 12, 1, 12, 30, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "get_utc_now", lambda: fixed_now)
+
+    email_1 = f"cli-int-1-{uuid.uuid4().hex}@example.com"
+    email_2 = f"cli-int-2-{uuid.uuid4().hex}@example.com"
+    company_1 = "CLI Internal One"
+    company_2 = "CLI Internal Two"
+
+    async def _seed() -> tuple[uuid.UUID, uuid.UUID]:
+        async with async_session() as s:
+            c1 = Company(
+                id=uuid.uuid4(),
+                name=company_1,
+                plan="trial",
+                trial_started_at=fixed_now - timedelta(days=2),
+                trial_ends_at=fixed_now + timedelta(days=12),
+                evaluation_limit=5,
+                evaluations_used=1,
+                evaluations_total=1,
+            )
+            c2 = Company(
+                id=uuid.uuid4(),
+                name=company_2,
+                plan="paid",
+                period_started_at=fixed_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0),
+                evaluation_limit=20,
+                evaluations_used=4,
+                evaluations_total=9,
+            )
+            s.add_all([c1, c2])
+            await s.flush()
+            s.add_all(
+                [
+                    User(
+                        id=uuid.uuid4(),
+                        company_id=c1.id,
+                        firebase_uid=f"uid-{uuid.uuid4().hex}",
+                        email=email_1,
+                        display_name="User One",
+                        role=UserRole.FACILITIES_MANAGER,
+                    ),
+                    User(
+                        id=uuid.uuid4(),
+                        company_id=c2.id,
+                        firebase_uid=f"uid-{uuid.uuid4().hex}",
+                        email=email_2,
+                        display_name="User Two",
+                        role=UserRole.FACILITIES_MANAGER,
+                    ),
+                ]
+            )
+            await s.commit()
+            return c1.id, c2.id
+
+    comp_1_id, comp_2_id = asyncio.run(_seed())
+    bucket = _patch_fake_cloud_storage(monkeypatch, "vixenone-private")
+
+    # Dry run by email to stdout
+    change_plan_main(["--email", email_1, "--action", "mark-internal"])
+    dry_out = capsys.readouterr().out
+    assert "action=mark-internal" in dry_out
+    assert "event=-" in dry_out
+    assert "trial end: -" in dry_out
+    assert "evaluation limit: -" in dry_out
+
+    # Apply by account ID with --to-bucket
+    change_plan_main(
+        [
+            "--account-id",
+            str(comp_2_id),
+            "--action",
+            "mark-internal",
+            "--apply",
+            "--to-bucket",
+        ]
+    )
+    applied_out = capsys.readouterr().out
+    assert str(comp_2_id) in applied_out
+    assert "action=mark-internal" in applied_out
+    assert "mode=applied" in applied_out
+    assert "event=-" in applied_out
+    assert email_2 not in applied_out
+    assert company_2 not in applied_out
+
+    match = re.search(
+        r"Report written to gs://vixenone-private/(ops-exports/change-plan/[0-9TZ]+-[0-9a-f]{8}\.txt)",
+        applied_out,
+    )
+    assert match is not None
+    report_text = bucket.objects[match.group(1)].decode("utf-8")
+    assert "action=mark-internal" in report_text
+    assert "event=-" in report_text
+    assert "trial end: -" in report_text
+    assert "evaluation limit: -" in report_text
+
+    async def _verify_db() -> tuple[Company, Company, int]:
+        async with async_session() as s:
+            c1_db = await s.get(Company, comp_1_id)
+            c2_db = await s.get(Company, comp_2_id)
+            assert c1_db is not None and c2_db is not None
+            ev_res = await s.execute(
+                select(FunnelEvent).where(FunnelEvent.company_id == comp_2_id)
+            )
+            return c1_db, c2_db, len(list(ev_res.scalars().all()))
+
+    c1_db, c2_db, c2_events = asyncio.run(_verify_db())
+    assert c1_db.plan == "trial"
+    assert c2_db.plan == "internal"
+    assert c2_db.evaluation_limit is None
+    assert c2_db.evaluations_used == 0
+    assert c2_db.evaluations_total == 9
+    assert c2_events == 0

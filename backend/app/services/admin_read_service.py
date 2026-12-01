@@ -130,13 +130,17 @@ async def list_accounts(
                 used = 0
             limit_resets_at = next_utc_month_start(now_utc)
 
-        linked_lead = latest_lead_by_company.get(company.id)
-        linked_lead_reference = (
-            format_reference(linked_lead.reference_number) if linked_lead is not None else None
-        )
-        linked_lead_company_name = (
-            linked_lead.company_name if linked_lead is not None else None
-        )
+        if company.plan == "internal":
+            linked_lead_reference = None
+            linked_lead_company_name = None
+        else:
+            linked_lead = latest_lead_by_company.get(company.id)
+            linked_lead_reference = (
+                format_reference(linked_lead.reference_number) if linked_lead is not None else None
+            )
+            linked_lead_company_name = (
+                linked_lead.company_name if linked_lead is not None else None
+            )
 
         records.append(
             AdminAccountRecord(
@@ -209,6 +213,8 @@ async def list_leads(
             if lead.claimed_company_id is not None
             else None
         )
+        if company is not None and company.plan == "internal":
+            continue
         repeat_ref = (
             ref_by_lead_id.get(lead.repeat_of_lead_id)
             if lead.repeat_of_lead_id is not None

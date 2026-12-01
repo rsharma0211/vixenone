@@ -668,6 +668,7 @@ def test_golden_csv_exports(monkeypatch):
     lead_unclaimed_id = uuid.UUID("00000000-0000-0000-0000-000000000302")
     lead_repeat_id = uuid.UUID("00000000-0000-0000-0000-000000000303")
     lead_empty_name_id = uuid.UUID("00000000-0000-0000-0000-000000000304")
+    lead_internal_id = uuid.UUID("00000000-0000-0000-0000-000000000305")
 
     async def _seed_and_export() -> tuple[str, str]:
         async with async_session() as s:
@@ -849,7 +850,25 @@ def test_golden_csv_exports(monkeypatch):
                 claimed_at=datetime(2026, 12, 6, 10, 5, 0, tzinfo=timezone.utc),
                 created_at=datetime(2026, 12, 6, 10, 0, 0, tzinfo=timezone.utc),
             )
-            s.add_all([lead_linked, lead_unclaimed, lead_repeat, lead_empty_name])
+            lead_internal = TrialLead(
+                id=lead_internal_id,
+                full_name="Staff Lead",
+                company_name="=INTERNAL(1+1)",
+                email="stafflead@vixenone.app",
+                phone="+919800000004",
+                designation="Staff",
+                country="india",
+                evaluation_area="housekeeping",
+                client_ip=None,
+                consent_at=datetime(2026, 12, 7, 10, 0, 0, tzinfo=timezone.utc),
+                consent_version="v1",
+                notification_status="sent",
+                claimed_company_id=comp_internal_id,
+                claimed_user_id=user_internal_id,
+                claimed_at=datetime(2026, 12, 7, 10, 5, 0, tzinfo=timezone.utc),
+                created_at=datetime(2026, 12, 7, 10, 0, 0, tzinfo=timezone.utc),
+            )
+            s.add_all([lead_linked, lead_unclaimed, lead_repeat, lead_empty_name, lead_internal])
             await s.flush()
 
             s.add_all(
@@ -2294,6 +2313,7 @@ def test_admin_plan_change_refusals_with_apply_true_leave_db_unchanged(
             id="limit_on_extend_trial",
         ),
         pytest.param({"action": "upgrade", "apply": False}, id="unknown_action"),
+        pytest.param({"action": "mark-internal", "apply": False}, id="mark_internal_rejected"),
         pytest.param(
             {"action": "end-paid", "apply": False, "extra_field": "nope"},
             id="extra_unknown_field",
@@ -2399,3 +2419,183 @@ def test_admin_accounts_csv_cors_disallowed_origin_omits_allow_origin():
 
     assert resp.status_code == 200
     assert "access-control-allow-origin" not in resp.headers
+
+
+def test_admin_json_hides_internal_linked_leads(monkeypatch):
+    fixed_now = datetime(2026, 12, 15, 10, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "get_utc_now", lambda: fixed_now)
+
+    comp_internal_id = uuid.UUID("00000000-0000-0000-0000-000000000601")
+    comp_trial_id = uuid.UUID("00000000-0000-0000-0000-000000000602")
+    comp_paid_id = uuid.UUID("00000000-0000-0000-0000-000000000603")
+    comp_ended_id = uuid.UUID("00000000-0000-0000-0000-000000000604")
+
+    lead_unclaimed_id = uuid.UUID("00000000-0000-0000-0000-000000000701")
+    lead_internal_id = uuid.UUID("00000000-0000-0000-0000-000000000702")
+    lead_trial_id = uuid.UUID("00000000-0000-0000-0000-000000000703")
+    lead_paid_id = uuid.UUID("00000000-0000-0000-0000-000000000704")
+    lead_ended_id = uuid.UUID("00000000-0000-0000-0000-000000000705")
+
+    async def _seed() -> str:
+        async with async_session() as s:
+            await s.execute(
+                text(
+                    "TRUNCATE TABLE funnel_events, trial_leads, users, companies RESTART IDENTITY CASCADE"
+                )
+            )
+            await s.execute(text("ALTER SEQUENCE trial_leads_reference_number_seq RESTART WITH 1"))
+
+            c_internal = Company(
+                id=comp_internal_id,
+                name="Internal Staff Co",
+                plan="internal",
+                created_at=datetime(2026, 12, 1, 0, 0, 0, tzinfo=timezone.utc),
+            )
+            c_trial = Company(
+                id=comp_trial_id,
+                name="Trial Filter Co",
+                plan="trial",
+                trial_started_at=datetime(2026, 12, 2, 0, 0, 0, tzinfo=timezone.utc),
+                trial_ends_at=datetime(2026, 12, 16, 0, 0, 0, tzinfo=timezone.utc),
+                evaluation_limit=5,
+                created_at=datetime(2026, 12, 2, 0, 0, 0, tzinfo=timezone.utc),
+            )
+            c_paid = Company(
+                id=comp_paid_id,
+                name="Paid Filter Co",
+                plan="paid",
+                period_started_at=datetime(2026, 12, 1, 0, 0, 0, tzinfo=timezone.utc),
+                evaluation_limit=10,
+                created_at=datetime(2026, 12, 3, 0, 0, 0, tzinfo=timezone.utc),
+            )
+            c_ended = Company(
+                id=comp_ended_id,
+                name="Ended Filter Co",
+                plan="ended",
+                evaluation_limit=10,
+                created_at=datetime(2026, 12, 4, 0, 0, 0, tzinfo=timezone.utc),
+            )
+            s.add_all([c_internal, c_trial, c_paid, c_ended])
+            await s.flush()
+
+            admin_uid = "uid-admin-filter-test"
+            s.add(
+                User(
+                    id=uuid.uuid4(),
+                    company_id=comp_internal_id,
+                    firebase_uid=admin_uid,
+                    email="admin-filter@vixenone.app",
+                    display_name="Admin Filter",
+                    role=UserRole.APPROVER,
+                    is_admin=True,
+                )
+            )
+
+            s.add_all(
+                [
+                    TrialLead(
+                        id=lead_unclaimed_id,
+                        full_name="Unclaimed Lead",
+                        company_name="Unclaimed Lead Co",
+                        email="unclaimed-f@example.com",
+                        phone="+919800000101",
+                        designation="Mgr",
+                        country="india",
+                        evaluation_area="housekeeping",
+                        consent_at=datetime(2026, 12, 1, 1, 0, 0, tzinfo=timezone.utc),
+                        consent_version="v1",
+                        notification_status="sent",
+                        created_at=datetime(2026, 12, 1, 1, 0, 0, tzinfo=timezone.utc),
+                    ),
+                    TrialLead(
+                        id=lead_internal_id,
+                        full_name="Internal Claimed Lead",
+                        company_name="Internal Lead Co",
+                        email="internal-f@vixenone.app",
+                        phone="+919800000102",
+                        designation="Staff",
+                        country="india",
+                        evaluation_area="housekeeping",
+                        consent_at=datetime(2026, 12, 2, 1, 0, 0, tzinfo=timezone.utc),
+                        consent_version="v1",
+                        notification_status="sent",
+                        claimed_company_id=comp_internal_id,
+                        created_at=datetime(2026, 12, 2, 1, 0, 0, tzinfo=timezone.utc),
+                    ),
+                    TrialLead(
+                        id=lead_trial_id,
+                        full_name="Trial Claimed Lead",
+                        company_name="Trial Lead Co",
+                        email="trial-f@example.com",
+                        phone="+919800000103",
+                        designation="Head",
+                        country="india",
+                        evaluation_area="housekeeping",
+                        consent_at=datetime(2026, 12, 3, 1, 0, 0, tzinfo=timezone.utc),
+                        consent_version="v1",
+                        notification_status="sent",
+                        claimed_company_id=comp_trial_id,
+                        created_at=datetime(2026, 12, 3, 1, 0, 0, tzinfo=timezone.utc),
+                    ),
+                    TrialLead(
+                        id=lead_paid_id,
+                        full_name="Paid Claimed Lead",
+                        company_name="Paid Lead Co",
+                        email="paid-f@example.com",
+                        phone="+919800000104",
+                        designation="Director",
+                        country="india",
+                        evaluation_area="housekeeping",
+                        consent_at=datetime(2026, 12, 4, 1, 0, 0, tzinfo=timezone.utc),
+                        consent_version="v1",
+                        notification_status="sent",
+                        claimed_company_id=comp_paid_id,
+                        created_at=datetime(2026, 12, 4, 1, 0, 0, tzinfo=timezone.utc),
+                    ),
+                    TrialLead(
+                        id=lead_ended_id,
+                        full_name="Ended Claimed Lead",
+                        company_name="Ended Lead Co",
+                        email="ended-f@example.com",
+                        phone="+919800000105",
+                        designation="VP",
+                        country="india",
+                        evaluation_area="housekeeping",
+                        consent_at=datetime(2026, 12, 5, 1, 0, 0, tzinfo=timezone.utc),
+                        consent_version="v1",
+                        notification_status="sent",
+                        claimed_company_id=comp_ended_id,
+                        created_at=datetime(2026, 12, 5, 1, 0, 0, tzinfo=timezone.utc),
+                    ),
+                ]
+            )
+            await s.commit()
+            return admin_uid
+
+    admin_uid = _run(_seed())
+    with patch(
+        "firebase_admin.auth.verify_id_token",
+        return_value={"uid": admin_uid, "email": "admin-filter@vixenone.app"},
+    ):
+        headers = {"Authorization": "Bearer valid_token"}
+        leads_resp = client.get("/api/admin/leads", headers=headers)
+        accounts_resp = client.get("/api/admin/accounts", headers=headers)
+
+    assert leads_resp.status_code == 200
+    leads_data = leads_resp.json()["leads"]
+    assert len(leads_data) == 4
+    assert [item["lead_id"] for item in leads_data] == [
+        str(lead_ended_id),
+        str(lead_paid_id),
+        str(lead_trial_id),
+        str(lead_unclaimed_id),
+    ]
+
+    assert accounts_resp.status_code == 200
+    accounts_data = accounts_resp.json()["accounts"]
+    assert len(accounts_data) == 4
+    by_id = {item["account_id"]: item for item in accounts_data}
+    assert by_id[str(comp_internal_id)]["linked_lead_reference"] is None
+    assert by_id[str(comp_internal_id)]["linked_lead_company_name"] is None
+    assert by_id[str(comp_trial_id)]["linked_lead_reference"] == "VXT-000003"
+    assert by_id[str(comp_trial_id)]["linked_lead_company_name"] == "Trial Lead Co"

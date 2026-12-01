@@ -52,7 +52,7 @@ class PlanChangeResult:
     before: AccountSnapshot
     after: AccountSnapshot
     action: str
-    event_type: str
+    event_type: Optional[str]
     applied: bool
 
 
@@ -253,6 +253,35 @@ def _compute_end_paid(
     )
 
 
+def _compute_mark_internal(
+    company: Company, now_utc: datetime
+) -> Tuple[Dict[str, Any], Optional[str]]:
+    if company.plan == "internal":
+        raise PlanChangeError(
+            "Internal accounts cannot be modified.",
+            code="internal_account",
+            status_code=409,
+        )
+    if company.plan not in ("trial", "paid", "ended"):
+        raise PlanChangeError(
+            f"mark-internal cannot be applied to plan {company.plan}.",
+            code="invalid_plan_for_action",
+            status_code=409,
+        )
+
+    return (
+        {
+            "plan": "internal",
+            "evaluation_limit": None,
+            "trial_ends_at": None,
+            "period_started_at": None,
+            "evaluations_used": 0,
+            "plan_changed_at": now_utc,
+        },
+        None,
+    )
+
+
 async def _execute_plan_change(
     session: AsyncSession,
     *,
@@ -260,7 +289,7 @@ async def _execute_plan_change(
     account_id: Optional[uuid.UUID] = None,
     action: str,
     apply: bool,
-    compute_fn: Callable[[Company, datetime], Tuple[Dict[str, Any], str]],
+    compute_fn: Callable[[Company, datetime], Tuple[Dict[str, Any], Optional[str]]],
 ) -> PlanChangeResult:
     if (email is None) == (account_id is None):
         raise PlanChangeError("Provide exactly one of email or account_id.")
@@ -306,14 +335,15 @@ async def _execute_plan_change(
     for field, value in updates.items():
         setattr(company, field, value)
 
-    lead_id = await _find_most_recent_linked_lead_id(session, company.id)
     try:
-        await TrialLeadRepository.add_funnel_event(
-            session,
-            event_type=event_type,
-            lead_id=lead_id,
-            company_id=company.id,
-        )
+        if event_type is not None:
+            lead_id = await _find_most_recent_linked_lead_id(session, company.id)
+            await TrialLeadRepository.add_funnel_event(
+                session,
+                event_type=event_type,
+                lead_id=lead_id,
+                company_id=company.id,
+            )
         await session.commit()
     except Exception:
         await session.rollback()
@@ -381,4 +411,21 @@ async def end_paid(
         action="end-paid",
         apply=apply,
         compute_fn=lambda comp, now: _compute_end_paid(comp, now),
+    )
+
+
+async def mark_internal(
+    session: AsyncSession,
+    *,
+    email: Optional[str] = None,
+    account_id: Optional[uuid.UUID] = None,
+    apply: bool,
+) -> PlanChangeResult:
+    return await _execute_plan_change(
+        session,
+        email=email,
+        account_id=account_id,
+        action="mark-internal",
+        apply=apply,
+        compute_fn=lambda comp, now: _compute_mark_internal(comp, now),
     )

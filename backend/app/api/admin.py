@@ -188,6 +188,9 @@ async def post_admin_account_plan(
             payload.action,
         )
 
+    if result.event_type is None:
+        raise RuntimeError("admin plan route received a result without event_type")
+
     return AdminPlanChangeResponse(
         before=_to_plan_snapshot(result.before),
         after=_to_plan_snapshot(result.after),

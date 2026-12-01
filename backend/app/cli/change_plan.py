@@ -18,6 +18,7 @@ from app.services.plan_change_service import (
     PlanChangeResult,
     end_paid,
     extend_trial,
+    mark_internal,
     mark_paid,
 )
 
@@ -43,16 +44,17 @@ def _format_account(label: str, snap: AccountSnapshot) -> str:
 
 
 def _format_report_lines(result: PlanChangeResult) -> list[str]:
+    event_label = result.event_type or "-"
     if not result.applied:
         return [
             _format_account("Account", result.before),
-            f"Dry run (no changes saved): action={result.action}, event={result.event_type}",
+            f"Dry run (no changes saved): action={result.action}, event={event_label}",
             _format_account("Planned after", result.after),
         ]
     return [
         _format_account("Before", result.before),
         _format_account("After", result.after),
-        f"Applied action={result.action}, event={result.event_type}",
+        f"Applied action={result.action}, event={event_label}",
     ]
 
 
@@ -67,7 +69,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--action",
         required=True,
-        choices=("mark-paid", "extend-trial", "end-paid"),
+        choices=("mark-paid", "extend-trial", "end-paid", "mark-internal"),
         help="Plan change action to perform.",
     )
     parser.add_argument(
@@ -132,6 +134,11 @@ def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
             parser.error("--limit is only valid with --action mark-paid.")
         if args.days is not None:
             parser.error("--days is only valid with --action extend-trial.")
+    elif args.action == "mark-internal":
+        if args.limit is not None:
+            parser.error("--limit is only valid with --action mark-paid.")
+        if args.days is not None:
+            parser.error("--days is only valid with --action extend-trial.")
 
     return args
 
@@ -152,6 +159,13 @@ async def _run(args: argparse.Namespace) -> PlanChangeResult:
                 email=args.email,
                 account_id=args.account_id_uuid,
                 days=args.days,
+                apply=args.apply,
+            )
+        if args.action == "mark-internal":
+            return await mark_internal(
+                session,
+                email=args.email,
+                account_id=args.account_id_uuid,
                 apply=args.apply,
             )
         return await end_paid(
@@ -188,7 +202,7 @@ def run_change_plan(argv: Optional[Sequence[str]] = None) -> int:
             f"account_id={result.before.account_id} "
             f"action={result.action} "
             f"mode={mode_label} "
-            f"event={result.event_type}"
+            f"event={result.event_type or '-'}"
         )
         report_text = "\n".join(report_lines) + "\n"
         try:

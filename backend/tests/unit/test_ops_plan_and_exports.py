@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 import csv
 from datetime import datetime, timedelta, timezone
 import io
@@ -22,6 +23,7 @@ from app.models.user import User
 from app.repositories.trial_lead_repo import TrialLeadRepository
 from app.schemas.trial import format_reference
 from app.schemas.user import UserRole
+from app.services.plan_change_service import PlanChangeError, mark_internal
 
 client = TestClient(app)
 
@@ -675,6 +677,210 @@ def test_export_accounts_csv_and_paid_reset_rule(monkeypatch, capsys):
     assert row[7] == "20"
     assert row[8] == "14"
 
-    # Read-only rule: DB row must remain untouched
+    # Row remains untouched
     comp = asyncio.run(_get_company(comp_id))
     assert comp.evaluations_used == 9
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(
+            ["--email", "a@example.com", "--action", "mark-internal", "--limit", "10"],
+            id="mark_internal_with_limit",
+        ),
+        pytest.param(
+            ["--email", "a@example.com", "--action", "mark-internal", "--days", "5"],
+            id="mark_internal_with_days",
+        ),
+    ],
+)
+def test_mark_internal_bad_arguments_exit_2(argv):
+    with pytest.raises(SystemExit) as exc:
+        change_plan_main(argv)
+    assert exc.value.code == 2
+
+
+@contextmanager
+def _capture_plan_change_logs(caplog):
+    svc_logger = logging.getLogger("app.services.plan_change_service")
+    prev_level = svc_logger.level
+    prev_disabled = svc_logger.disabled
+    prev_propagate = svc_logger.propagate
+    svc_logger.disabled = False
+    svc_logger.setLevel(logging.INFO)
+    svc_logger.propagate = False
+    svc_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.INFO, logger=svc_logger.name):
+            yield
+    finally:
+        svc_logger.removeHandler(caplog.handler)
+        svc_logger.propagate = prev_propagate
+        svc_logger.setLevel(prev_level)
+        svc_logger.disabled = prev_disabled
+
+
+@pytest.mark.parametrize(
+    "initial_plan,initial_limit,initial_trial_offset_days,initial_period_offset_days",
+    [
+        pytest.param("trial", 5, 10, None, id="from_trial"),
+        pytest.param("paid", 25, -5, 0, id="from_paid"),
+        pytest.param("ended", 25, -20, -35, id="from_ended"),
+    ],
+)
+def test_mark_internal_from_allowed_plans(
+    monkeypatch,
+    caplog,
+    initial_plan,
+    initial_limit,
+    initial_trial_offset_days,
+    initial_period_offset_days,
+):
+    fixed_now = datetime(2026, 12, 15, 12, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "get_utc_now", lambda: fixed_now)
+
+    email = f"mark-int-{initial_plan}-{uuid.uuid4().hex}@example.com"
+    company_name = f"Staff Target {initial_plan} Co"
+    trial_end = fixed_now + timedelta(days=initial_trial_offset_days)
+    period_start = (
+        fixed_now + timedelta(days=initial_period_offset_days)
+        if initial_period_offset_days is not None
+        else None
+    )
+    comp_id, _, _ = asyncio.run(
+        _seed_account(
+            email=email,
+            company_name=company_name,
+            plan=initial_plan,
+            trial_ends_at=trial_end,
+            period_started_at=period_start,
+            evaluation_limit=initial_limit,
+            evaluations_used=3,
+            evaluations_total=7,
+        )
+    )
+    before_comp = asyncio.run(_get_company(comp_id))
+
+    async def _run_mark_internal():
+        async with async_session() as s:
+            return await mark_internal(s, email=email, apply=True)
+
+    with _capture_plan_change_logs(caplog):
+        result = asyncio.run(_run_mark_internal())
+
+    assert result.applied is True
+    assert result.action == "mark-internal"
+    assert result.event_type is None
+
+    after_comp = asyncio.run(_get_company(comp_id))
+    assert after_comp.plan == "internal"
+    assert after_comp.evaluation_limit is None
+    assert after_comp.trial_ends_at is None
+    assert after_comp.period_started_at is None
+    assert after_comp.evaluations_used == 0
+    assert after_comp.plan_changed_at == fixed_now
+    assert after_comp.trial_started_at == before_comp.trial_started_at
+    assert after_comp.evaluations_total == 7
+    assert asyncio.run(_get_events(comp_id)) == []
+
+    if initial_plan == "trial":
+        applied_logs = [
+            rec.getMessage()
+            for rec in caplog.records
+            if "plan_change_applied" in rec.getMessage()
+        ]
+        assert len(applied_logs) == 1
+        assert "action=mark-internal" in applied_logs[0]
+        assert str(comp_id) in applied_logs[0]
+        all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+        assert email not in all_logs
+        assert company_name not in all_logs
+
+
+def test_mark_internal_refuses_internal_account():
+    email = f"already-int-{uuid.uuid4().hex}@example.com"
+    comp_id, _, _ = asyncio.run(
+        _seed_account(
+            email=email,
+            company_name="Already Internal Co",
+            plan="internal",
+            evaluation_limit=None,
+            evaluations_used=1,
+            evaluations_total=1,
+        )
+    )
+
+    async def _run_mark_internal():
+        async with async_session() as s:
+            return await mark_internal(s, email=email, apply=True)
+
+    with pytest.raises(PlanChangeError) as exc_info:
+        asyncio.run(_run_mark_internal())
+    assert exc_info.value.code == "internal_account"
+    assert exc_info.value.status_code == 409
+
+    comp = asyncio.run(_get_company(comp_id))
+    assert comp.plan == "internal"
+    assert comp.evaluations_used == 1
+    assert asyncio.run(_get_events(comp_id)) == []
+
+
+def test_mark_internal_preview_writes_nothing_and_logs(monkeypatch, caplog):
+    fixed_now = datetime(2026, 12, 15, 13, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(clock, "get_utc_now", lambda: fixed_now)
+
+    email = f"preview-int-{uuid.uuid4().hex}@example.com"
+    company_name = "Preview Staff Co"
+    trial_end = fixed_now + timedelta(days=10)
+    comp_id, _, _ = asyncio.run(
+        _seed_account(
+            email=email,
+            company_name=company_name,
+            plan="trial",
+            trial_ends_at=trial_end,
+            evaluation_limit=5,
+            evaluations_used=2,
+            evaluations_total=4,
+        )
+    )
+    before_comp = asyncio.run(_get_company(comp_id))
+
+    async def _run_preview():
+        async with async_session() as s:
+            return await mark_internal(s, email=email, apply=False)
+
+    with _capture_plan_change_logs(caplog):
+        result = asyncio.run(_run_preview())
+
+    assert result.applied is False
+    assert result.action == "mark-internal"
+    assert result.event_type is None
+    assert result.before.plan == "trial"
+    assert result.before.evaluation_limit == 5
+    assert result.after.plan == "internal"
+    assert result.after.evaluation_limit is None
+    assert result.after.trial_ends_at is None
+    assert result.after.period_started_at is None
+    assert result.after.evaluations_used == 0
+    assert result.after.plan_changed_at == fixed_now
+    assert result.after.evaluations_total == 4
+
+    after_comp = asyncio.run(_get_company(comp_id))
+    assert after_comp.plan == "trial"
+    assert after_comp.evaluation_limit == 5
+    assert after_comp.trial_ends_at == before_comp.trial_ends_at
+    assert after_comp.evaluations_used == 2
+    assert asyncio.run(_get_events(comp_id)) == []
+
+    preview_logs = [
+        rec.getMessage()
+        for rec in caplog.records
+        if "plan_change_preview" in rec.getMessage()
+    ]
+    assert len(preview_logs) == 1
+    assert "action=mark-internal" in preview_logs[0]
+    assert str(comp_id) in preview_logs[0]
+    all_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert email not in all_logs
+    assert company_name not in all_logs
