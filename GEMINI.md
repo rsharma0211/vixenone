@@ -329,3 +329,38 @@ Read all three at the start of every task.
 - Do not update context docs in a task unless the prompt asks; docs are synced at phase end.
 - Seed and migrate only via Makefile targets.
 - Never run any command that changes cloud resources. The human runs deploys.
+
+## 13. UI and api consistency (free trial phase onward)
+
+### 13.1 UI
+1. Use the existing shadcn/ui components: Dialog, Input, Textarea, Select, Switch, Button, the shared confirm dialog. For a checkbox, use the shared native checkbox component. Do not add a UI library or a UI package.
+2. Validate forms with plain React state, the same as existing forms. Do not add a form library.
+3. Use theme tokens only. Do not write raw hex colours in components.
+4. Primary buttons: orange with navy label. Text and links: navy. Never use orange for errors or status.
+5. Errors: red text under the field, with an icon. Colour always comes with text.
+6. Labels sit above the fields. Use a native label element linked to the field. Mark mandatory fields with an asterisk.
+7. Use placeholders only. Never give form fields default values.
+8. Put all user-facing trial copy and trial facts (14 days, 5 evaluations, support email) in one shared trial configuration. Do not repeat these literals in components.
+9. Read the support email from configuration. Do not hard-code it.
+10. Mobile: full-screen modal below 640 px, scrollable body, fixed action bar, touch targets 44 px or more.
+11. Accessibility: focus trap in the modal, Esc closes, aria-invalid and aria-describedby on fields, focus moves to the first invalid field on submit.
+12. Name files and components by function. Screen IDs go in comments only.
+13. Do not change landing-page layout or sections outside the story.
+14. Verify web with type-check and lint only. Never run a production build per task.
+
+### 13.2 Api
+1. Follow the existing api layering: thin route, logic in a service, database access in a repository with async SQLAlchemy. Copy the pattern of the company "add location" route.
+2. Use Pydantic schemas for every request and response. Trim strings. Lower-case emails.
+3. The api owns validation rules. Web copies the same limits for early feedback only.
+4. Errors use FastAPI HTTPException with detail. For trial errors, detail is an object with code and message. Do not add a global error handler.
+5. Use Alembic only. Run migrations through the Makefile. One migration per phase if possible.
+6. Read configuration from typed settings. Secrets use SecretStr. No hard-coded emails, limits, or hosts.
+7. Never log secrets or full request bodies with personal data.
+8. Mark public endpoints explicitly. Every other endpoint stays sign-in only through the existing current-user dependency.
+9. Put trial enforcement in one service function. Evaluation create, extraction start, and analysis start call it. Ask Vixen reaches it through the same service functions.
+10. Read the visitor IP through one helper only.
+11. Store times in UTC with time zone. Convert to IST only for display and email.
+12. Write funnel events in the same transaction as the state change.
+13. Use the standard library for SMTP. Do not add a dependency without listing it in the report.
+14. Tests: fake mail sender, no real SMTP. Fakes decide by content, never by call order. Test exact edges: day 14 end, 5th versus 6th evaluation, duplicate inside and outside 24 hours, two creates at the same time.
+15. Run affected tests while working, then the full suite once. Report passed, skipped, and failed separately.
