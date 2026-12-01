@@ -92,6 +92,9 @@ def run_set_admin(argv: Optional[Sequence[str]] = None) -> int:
             f"user_id={result.user_id} "
             f"account_id={result.account_id} "
             f"action={result.action} "
+            f"current_is_admin={str(result.previous_is_admin).lower()} "
+            f"new_is_admin={str(result.new_is_admin).lower()} "
+            f"status=no_change "
             f"no change"
         )
         return 0
@@ -101,6 +104,9 @@ def run_set_admin(argv: Optional[Sequence[str]] = None) -> int:
         f"user_id={result.user_id} "
         f"account_id={result.account_id} "
         f"action={result.action} "
+        f"current_is_admin={str(result.previous_is_admin).lower()} "
+        f"new_is_admin={str(result.new_is_admin).lower()} "
+        f"status={mode} "
         f"mode={mode}"
     )
     return 0

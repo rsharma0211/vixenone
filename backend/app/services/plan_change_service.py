@@ -20,9 +20,18 @@ logger = logging.getLogger(__name__)
 class PlanChangeError(Exception):
     """Raised when a plan change is refused or the target account is invalid."""
 
-    def __init__(self, message: str, *, safe_reason: Optional[str] = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        safe_reason: Optional[str] = None,
+        code: str = "plan_change_refused",
+        status_code: int = 409,
+    ) -> None:
         super().__init__(message)
         self.safe_reason = safe_reason
+        self.code = code
+        self.status_code = status_code
 
 
 @dataclass(frozen=True)
@@ -108,7 +117,11 @@ async def lookup_company_by_email(session: AsyncSession, email: str) -> Company:
         )
 
     if company.plan == "internal":
-        raise PlanChangeError("Internal accounts cannot be modified.")
+        raise PlanChangeError(
+            "Internal accounts cannot be modified.",
+            code="internal_account",
+            status_code=409,
+        )
 
     return company
 
@@ -117,9 +130,17 @@ async def lookup_company_by_id(session: AsyncSession, account_id: uuid.UUID) -> 
     comp_stmt = select(Company).where(Company.id == account_id)
     company = (await session.execute(comp_stmt)).scalar_one_or_none()
     if company is None:
-        raise PlanChangeError(f"No account found for {account_id}.")
+        raise PlanChangeError(
+            f"No account found for {account_id}.",
+            code="account_not_found",
+            status_code=404,
+        )
     if company.plan == "internal":
-        raise PlanChangeError("Internal accounts cannot be modified.")
+        raise PlanChangeError(
+            "Internal accounts cannot be modified.",
+            code="internal_account",
+            status_code=409,
+        )
     return company
 
 
@@ -142,7 +163,11 @@ def _compute_mark_paid(
     if limit < 1:
         raise PlanChangeError("Monthly limit must be at least 1.")
     if company.plan == "internal":
-        raise PlanChangeError("Internal accounts cannot be modified.")
+        raise PlanChangeError(
+            "Internal accounts cannot be modified.",
+            code="internal_account",
+            status_code=409,
+        )
 
     if company.plan in ("trial", "ended"):
         return (
@@ -163,7 +188,11 @@ def _compute_mark_paid(
             },
             "quota_changed",
         )
-    raise PlanChangeError(f"mark-paid cannot be applied to plan {company.plan}.")
+    raise PlanChangeError(
+        f"mark-paid cannot be applied to plan {company.plan}.",
+        code="invalid_plan_for_action",
+        status_code=409,
+    )
 
 
 def _compute_extend_trial(
@@ -172,10 +201,16 @@ def _compute_extend_trial(
     if days < 1 or days > 90:
         raise PlanChangeError("Days must be between 1 and 90.")
     if company.plan == "internal":
-        raise PlanChangeError("Internal accounts cannot be modified.")
+        raise PlanChangeError(
+            "Internal accounts cannot be modified.",
+            code="internal_account",
+            status_code=409,
+        )
     if company.plan != "trial":
         raise PlanChangeError(
-            f"extend-trial needs plan trial; this account is {company.plan}."
+            f"extend-trial needs plan trial; this account is {company.plan}.",
+            code="invalid_plan_for_action",
+            status_code=409,
         )
 
     if company.trial_ends_at is not None:
@@ -197,10 +232,16 @@ def _compute_end_paid(
     company: Company, now_utc: datetime
 ) -> Tuple[Dict[str, Any], str]:
     if company.plan == "internal":
-        raise PlanChangeError("Internal accounts cannot be modified.")
+        raise PlanChangeError(
+            "Internal accounts cannot be modified.",
+            code="internal_account",
+            status_code=409,
+        )
     if company.plan != "paid":
         raise PlanChangeError(
-            f"end-paid needs plan paid; this account is {company.plan}."
+            f"end-paid needs plan paid; this account is {company.plan}.",
+            code="invalid_plan_for_action",
+            status_code=409,
         )
 
     return (
@@ -247,9 +288,17 @@ async def _execute_plan_change(
     lock_stmt = select(Company).where(Company.id == looked_up.id).with_for_update()
     company = (await session.execute(lock_stmt)).scalar_one_or_none()
     if company is None:
-        raise PlanChangeError("Account not found.")
+        raise PlanChangeError(
+            "Account not found.",
+            code="account_not_found",
+            status_code=404,
+        )
     if company.plan == "internal":
-        raise PlanChangeError("Internal accounts cannot be modified.")
+        raise PlanChangeError(
+            "Internal accounts cannot be modified.",
+            code="internal_account",
+            status_code=409,
+        )
 
     before = _snapshot(company)
     updates, event_type = compute_fn(company, now_utc)
