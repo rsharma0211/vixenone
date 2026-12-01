@@ -235,13 +235,18 @@ validate_change_plan_inputs() {
   fi
 
   case "$action" in
-    mark-paid|extend-trial|end-paid)
+    mark-paid|extend-trial|end-paid|mark-internal)
       ;;
     *)
-      echo "Error: ACTION must be one of mark-paid, extend-trial, end-paid (got '${action}')." >&2
+      echo "Error: ACTION must be one of mark-paid, extend-trial, end-paid, mark-internal (got '${action}')." >&2
       exit 1
       ;;
   esac
+
+  if [ "$action" = "mark-internal" ] && { [ -n "$limit" ] || [ -n "$days" ]; }; then
+    echo "Error: LIMIT and DAYS are not allowed for ACTION=mark-internal." >&2
+    exit 1
+  fi
 
   if [ -n "$limit" ] && ! [[ "$limit" =~ ^[0-9]+$ ]]; then
     echo "Error: LIMIT must be a whole number (got '${limit}')." >&2
@@ -350,11 +355,13 @@ step_change_plan() {
   fi
 
   local args="ops,change-plan,--account-id,${ACCOUNT_ID},--action,${ACTION}"
-  if [ -n "${LIMIT:-}" ]; then
-    args="${args},--limit,${LIMIT}"
-  fi
-  if [ -n "${DAYS:-}" ]; then
-    args="${args},--days,${DAYS}"
+  if [ "${ACTION}" != "mark-internal" ]; then
+    if [ -n "${LIMIT:-}" ]; then
+      args="${args},--limit,${LIMIT}"
+    fi
+    if [ -n "${DAYS:-}" ]; then
+      args="${args},--days,${DAYS}"
+    fi
   fi
   if [ "${APPLY:-0}" = "1" ]; then
     args="${args},--apply"

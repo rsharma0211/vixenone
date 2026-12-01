@@ -31,12 +31,12 @@ help:
 	@echo "  make prod-seed    - Seed demo user in production Cloud Run job (prompts for confirmation)"
 	@echo "  make export-leads          - Export local trial leads to exports/ CSV"
 	@echo "  make export-accounts       - Export local company accounts to exports/ CSV"
-	@echo "  make change-plan           - Change local account plan (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1]"
+	@echo "  make change-plan           - Change local account plan (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<mark-paid|extend-trial|end-paid|mark-internal> [LIMIT=N] [DAYS=N] [APPLY=1]"
 	@echo "  make resend-notifications  - Resend failed local trial lead notifications"
 	@echo "  make set-admin             - Grant or revoke local admin access (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<grant|revoke> [APPLY=1]"
 	@echo "  make prod-export-leads     - Export production trial leads to exports/ CSV (DRY_RUN=1 supported)"
 	@echo "  make prod-export-accounts  - Export production company accounts to exports/ CSV (DRY_RUN=1 supported)"
-	@echo "  make prod-change-plan      - Change production account plan (ACCOUNT_ID=<uuid> ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1] [DRY_RUN=1])"
+	@echo "  make prod-change-plan      - Change production account plan (ACCOUNT_ID=<uuid> ACTION=<mark-paid|extend-trial|end-paid|mark-internal> [LIMIT=N] [DAYS=N] [APPLY=1] [DRY_RUN=1])"
 	@echo "  make prod-resend-notifications - Resend failed production trial lead notifications (DRY_RUN=1 supported)"
 	@echo "  make prod-set-admin        - Grant or revoke production admin access (ACCOUNT_ID=<uuid> ACTION=<grant|revoke> [APPLY=1] [DRY_RUN=1])"
 
@@ -232,7 +232,7 @@ change-plan:
 	APPLY='$(subst ','\'',$(APPLY))' \
 	sh -e -c ' \
 	if [ -z "$$ACTION" ]; then \
-		echo "Usage: make change-plan (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1]" >&2; \
+		echo "Usage: make change-plan (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<mark-paid|extend-trial|end-paid|mark-internal> [LIMIT=N] [DAYS=N] [APPLY=1]" >&2; \
 		exit 1; \
 	fi; \
 	if [ -n "$$EMAIL" ] && [ -n "$$ACCOUNT_ID" ]; then \
