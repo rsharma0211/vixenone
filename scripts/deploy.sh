@@ -73,6 +73,28 @@ load_config() {
   IMAGE_URI="${PROD_REGION}-docker.pkg.dev/${PROD_PROJECT_ID}/${PROD_ARTIFACT_REPO}/vixenone-api:${COMMIT_SHA}"
 }
 
+require_smtp_config() {
+  local missing=()
+  for var in \
+    PROD_SMTP_HOST \
+    PROD_SMTP_PORT \
+    PROD_SMTP_USERNAME \
+    PROD_SMTP_FROM \
+    PROD_SMTP_LEAD_NOTIFY_TO; do
+    if [ -z "${!var:-}" ]; then
+      missing+=("$var")
+    fi
+  done
+
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "Error: Missing required production SMTP configuration variables in .env:" >&2
+    for m in "${missing[@]}"; do
+      echo "  - $m" >&2
+    done
+    exit 1
+  fi
+}
+
 run_cloud_cmd() {
   if [ "$DRY_RUN" = "1" ]; then
     echo "[dry-run] $*"
@@ -101,6 +123,33 @@ step_config() {
   echo "  PROD_FIREBASE_API_KEY:     [configured]"
   echo "  PROD_FIREBASE_AUTH_DOMAIN: ${PROD_FIREBASE_AUTH_DOMAIN}"
   echo "  PROD_FIREBASE_PROJECT_ID:  ${PROD_FIREBASE_PROJECT_ID}"
+  echo "  PROD_SMTP_HOST:            ${PROD_SMTP_HOST:-<not set>}"
+  echo "  PROD_SMTP_PORT:            ${PROD_SMTP_PORT:-<not set>}"
+  echo "  PROD_SMTP_USERNAME:        ${PROD_SMTP_USERNAME:-<not set>}"
+  echo "  PROD_SMTP_FROM:            ${PROD_SMTP_FROM:-<not set>}"
+  echo "  PROD_SMTP_LEAD_NOTIFY_TO:  ${PROD_SMTP_LEAD_NOTIFY_TO:-<not set>}"
+}
+
+step_preflight_secrets() {
+  load_config
+  require_smtp_config
+  echo "Checking Secret Manager for SMTP_PASSWORD..."
+  if [ "$DRY_RUN" = "1" ]; then
+    run_cloud_cmd "${REPO_ROOT}/scripts/cloud-tools.sh" gcloud secrets describe SMTP_PASSWORD --project "${PROD_PROJECT_ID}"
+    return 0
+  fi
+
+  local err_out
+  if ! err_out=$(run_cloud_cmd "${REPO_ROOT}/scripts/cloud-tools.sh" gcloud secrets describe SMTP_PASSWORD --project "${PROD_PROJECT_ID}" 2>&1 >/dev/null); then
+    local first_line
+    first_line=$(printf '%s\n' "$err_out" | grep -v '^==> Running:' | head -n 1 || true)
+    if [ -z "$first_line" ]; then
+      first_line="Unknown error"
+    fi
+    echo "Secret Manager check failed: ${first_line}" >&2
+    echo "Rakesh: please create Secret Manager secret 'SMTP_PASSWORD' in project '${PROD_PROJECT_ID}' before deploying." >&2
+    exit 1
+  fi
 }
 
 step_build_api() {
@@ -128,6 +177,7 @@ step_build_api() {
 
 step_migrate() {
   load_config
+  require_smtp_config
   echo "Deploying Cloud Run prepare job (mode: migrate)..."
   run_cloud_cmd gcloud run jobs deploy vixenone-prepare \
     --image "${IMAGE_URI}" \
@@ -136,8 +186,8 @@ step_migrate() {
     --region "${PROD_REGION}" \
     --project "${PROD_PROJECT_ID}" \
     --set-cloudsql-instances "${PROD_SQL_CONNECTION_NAME}" \
-    --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest" \
-    --set-env-vars "ENV=production,STORAGE_BACKEND=gcs,STORAGE_BUCKET_NAME=${PROD_BUCKET},FIREBASE_PROJECT_ID=${PROD_FIREBASE_PROJECT_ID},GEMINI_MODEL=${PROD_GEMINI_MODEL}" \
+    --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest,SMTP_PASSWORD=SMTP_PASSWORD:latest" \
+    --set-env-vars "ENV=production,STORAGE_BACKEND=gcs,STORAGE_BUCKET_NAME=${PROD_BUCKET},FIREBASE_PROJECT_ID=${PROD_FIREBASE_PROJECT_ID},GEMINI_MODEL=${PROD_GEMINI_MODEL},SMTP_HOST=${PROD_SMTP_HOST},SMTP_PORT=${PROD_SMTP_PORT},SMTP_USERNAME=${PROD_SMTP_USERNAME},SMTP_FROM=${PROD_SMTP_FROM},LEAD_NOTIFY_TO=${PROD_SMTP_LEAD_NOTIFY_TO}" \
     --max-retries=0 \
     --task-timeout=10m
 
@@ -150,6 +200,7 @@ step_migrate() {
 
 step_deploy_api() {
   load_config
+  require_smtp_config
   echo "Deploying Cloud Run service 'vixenone-api'..."
   run_cloud_cmd gcloud run deploy vixenone-api \
     --image "${IMAGE_URI}" \
@@ -157,8 +208,8 @@ step_deploy_api() {
     --region "${PROD_REGION}" \
     --project "${PROD_PROJECT_ID}" \
     --set-cloudsql-instances "${PROD_SQL_CONNECTION_NAME}" \
-    --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest" \
-    --set-env-vars "ENV=production,STORAGE_BACKEND=gcs,STORAGE_BUCKET_NAME=${PROD_BUCKET},FIREBASE_PROJECT_ID=${PROD_FIREBASE_PROJECT_ID},GEMINI_MODEL=${PROD_GEMINI_MODEL}" \
+    --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest,SMTP_PASSWORD=SMTP_PASSWORD:latest" \
+    --set-env-vars "ENV=production,STORAGE_BACKEND=gcs,STORAGE_BUCKET_NAME=${PROD_BUCKET},FIREBASE_PROJECT_ID=${PROD_FIREBASE_PROJECT_ID},GEMINI_MODEL=${PROD_GEMINI_MODEL},SMTP_HOST=${PROD_SMTP_HOST},SMTP_PORT=${PROD_SMTP_PORT},SMTP_USERNAME=${PROD_SMTP_USERNAME},SMTP_FROM=${PROD_SMTP_FROM},LEAD_NOTIFY_TO=${PROD_SMTP_LEAD_NOTIFY_TO}" \
     --no-cpu-throttling \
     --min-instances=1 \
     --max-instances=1 \
@@ -247,10 +298,13 @@ step_smoke() {
   load_config
   HEALTH_URL="https://${PROD_PROJECT_ID}.web.app/api/health"
   ME_URL="https://${PROD_PROJECT_ID}.web.app/api/me"
+  ENQUIRY_URL="https://${PROD_PROJECT_ID}.web.app/api/trial-enquiries"
+  ENQUIRY_PAYLOAD='{"full_name":"Smoke Test","company_name":"VixenOne Smoke","email":"smoke@vixenone.invalid","phone":"+919999999999","designation":"Tester","country":"india","evaluation_area":"housekeeping","consent":true}'
 
   if [ "$DRY_RUN" = "1" ]; then
     echo "[dry-run] curl -s -o /dev/null -w \"%{http_code}\" \"${HEALTH_URL}\" (verify HTTP 200)"
     echo "[dry-run] curl -s -o /dev/null -w \"%{http_code}\" \"${ME_URL}\" (verify HTTP 401 without token)"
+    echo "[dry-run] curl -s -o /dev/null -w \"%{http_code}\" -X POST -H \"Content-Type: application/json\" -d '${ENQUIRY_PAYLOAD}' \"${ENQUIRY_URL}\" (verify HTTP 200)"
   else
     echo "Smoke check: GET ${HEALTH_URL}"
     HEALTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${HEALTH_URL}")
@@ -271,7 +325,15 @@ step_smoke() {
       echo "Smoke check failed: expected HTTP 401 on ${ME_URL}, got ${ME_STATUS}" >&2
       exit 1
     fi
-    echo "Smoke check PASSED: /api/health returned 200 and unauthenticated /api/me returned 401."
+
+    echo "Smoke check: POST ${ENQUIRY_URL}"
+    ENQUIRY_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -d "${ENQUIRY_PAYLOAD}" "${ENQUIRY_URL}")
+    echo "  Status: ${ENQUIRY_STATUS}"
+    if [ "$ENQUIRY_STATUS" != "200" ]; then
+      echo "Smoke check failed: expected HTTP 200 on ${ENQUIRY_URL}, got ${ENQUIRY_STATUS}" >&2
+      exit 1
+    fi
+    echo "Smoke check PASSED: /api/health returned 200, unauthenticated /api/me returned 401, and /api/trial-enquiries returned 200."
   fi
 }
 
@@ -306,6 +368,7 @@ step_seed() {
 
 step_deploy() {
   step_config
+  step_preflight_secrets
   step_build_api
   step_migrate
   step_deploy_api
@@ -321,9 +384,11 @@ case "$COMMAND" in
     step_build_api
     ;;
   migrate)
+    step_preflight_secrets
     step_migrate
     ;;
   deploy-api)
+    step_preflight_secrets
     step_build_api
     step_migrate
     step_deploy_api

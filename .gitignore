@@ -52,6 +52,7 @@ credentials.json
 
 # Uploads & Database
 uploads/
+exports/
 *.sql
 *.dump
 

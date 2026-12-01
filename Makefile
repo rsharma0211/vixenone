@@ -1,4 +1,4 @@
-.PHONY: help up down logs seed prepare reset migrate db-shell test types lint lint-fix lint-api lint-fix-api type-check type-check-api cloud-login cloud-config cloud-check deploy-config deploy-api build-web bundle-check deploy-web deploy prod-smoke prod-seed
+.PHONY: help up down logs seed prepare reset migrate db-shell test types lint lint-fix lint-api lint-fix-api type-check type-check-api cloud-login cloud-config cloud-check deploy-config deploy-api build-web bundle-check deploy-web deploy prod-smoke prod-seed export-leads export-accounts change-plan resend-notifications prod-export-leads prod-export-accounts prod-change-plan prod-resend-notifications
 
 DRY_RUN ?= 0
 DRY_FLAG = $(if $(filter 1 true TRUE yes,$(DRY_RUN)),--dry-run,)
@@ -29,6 +29,14 @@ help:
 	@echo "  make deploy       - Full production deploy (config, api, web, smoke check; DRY_RUN=1 supported)"
 	@echo "  make prod-smoke   - Run smoke check against production deployment"
 	@echo "  make prod-seed    - Seed demo user in production Cloud Run job (prompts for confirmation)"
+	@echo "  make export-leads          - Export local trial leads to exports/ CSV"
+	@echo "  make export-accounts       - Export local company accounts to exports/ CSV"
+	@echo "  make change-plan           - Change local account plan (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1]"
+	@echo "  make resend-notifications  - Resend failed local trial lead notifications"
+	@echo "  make prod-export-leads     - Export production trial leads to exports/ CSV (DRY_RUN=1 supported)"
+	@echo "  make prod-export-accounts  - Export production company accounts to exports/ CSV (DRY_RUN=1 supported)"
+	@echo "  make prod-change-plan      - Change production account plan (ACCOUNT_ID=<uuid> ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1] [DRY_RUN=1])"
+	@echo "  make prod-resend-notifications - Resend failed production trial lead notifications (DRY_RUN=1 supported)"
 
 up:
 	@mkdir -p emulator-data uploads
@@ -182,4 +190,81 @@ prod-smoke:
 
 prod-seed:
 	@./scripts/deploy.sh $(DRY_FLAG) seed
+
+export-leads:
+	@set -e; \
+	mkdir -p exports; \
+	STAMP=$$(date +%Y%m%d-%H%M%S); \
+	OUT="exports/leads-$${STAMP}.csv"; \
+	TMP="exports/.leads-$${STAMP}-$$$$.tmp"; \
+	trap 'rm -f "$$TMP"' EXIT INT TERM; \
+	if docker compose exec -T api python -m app.cli.export_leads_csv > "$$TMP"; then \
+		mv "$$TMP" "$$OUT"; \
+		echo "Exported to $$OUT"; \
+	else \
+		rm -f "$$TMP"; \
+		exit 1; \
+	fi
+
+export-accounts:
+	@set -e; \
+	mkdir -p exports; \
+	STAMP=$$(date +%Y%m%d-%H%M%S); \
+	OUT="exports/accounts-$${STAMP}.csv"; \
+	TMP="exports/.accounts-$${STAMP}-$$$$.tmp"; \
+	trap 'rm -f "$$TMP"' EXIT INT TERM; \
+	if docker compose exec -T api python -m app.cli.export_accounts_csv > "$$TMP"; then \
+		mv "$$TMP" "$$OUT"; \
+		echo "Exported to $$OUT"; \
+	else \
+		rm -f "$$TMP"; \
+		exit 1; \
+	fi
+
+change-plan:
+	@EMAIL='$(subst ','\'',$(EMAIL))' \
+	ACCOUNT_ID='$(subst ','\'',$(ACCOUNT_ID))' \
+	ACTION='$(subst ','\'',$(ACTION))' \
+	LIMIT='$(subst ','\'',$(LIMIT))' \
+	DAYS='$(subst ','\'',$(DAYS))' \
+	APPLY='$(subst ','\'',$(APPLY))' \
+	sh -e -c ' \
+	if [ -z "$$ACTION" ]; then \
+		echo "Usage: make change-plan (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1]" >&2; \
+		exit 1; \
+	fi; \
+	if [ -n "$$EMAIL" ] && [ -n "$$ACCOUNT_ID" ]; then \
+		echo "Error: Pass either EMAIL or ACCOUNT_ID, not both." >&2; \
+		exit 1; \
+	fi; \
+	if [ -z "$$EMAIL" ] && [ -z "$$ACCOUNT_ID" ]; then \
+		echo "Error: Pass either EMAIL or ACCOUNT_ID." >&2; \
+		exit 1; \
+	fi; \
+	if [ -n "$$EMAIL" ]; then \
+		set -- --email "$$EMAIL"; \
+	else \
+		set -- --account-id "$$ACCOUNT_ID"; \
+	fi; \
+	set -- "$$@" --action "$$ACTION"; \
+	if [ -n "$$LIMIT" ]; then set -- "$$@" --limit "$$LIMIT"; fi; \
+	if [ -n "$$DAYS" ]; then set -- "$$@" --days "$$DAYS"; fi; \
+	if [ "$$APPLY" = "1" ]; then set -- "$$@" --apply; fi; \
+	docker compose exec -T api python -m app.cli.change_plan "$$@" \
+	'
+
+resend-notifications:
+	@docker compose exec -T api python -m app.cli.resend_trial_notifications
+
+prod-export-leads:
+	@./scripts/prod-ops.sh $(DRY_FLAG) export-leads
+
+prod-export-accounts:
+	@./scripts/prod-ops.sh $(DRY_FLAG) export-accounts
+
+prod-change-plan:
+	@ACCOUNT_ID="$(ACCOUNT_ID)" ACTION="$(ACTION)" LIMIT="$(LIMIT)" DAYS="$(DAYS)" APPLY="$(APPLY)" ./scripts/prod-ops.sh $(DRY_FLAG) change-plan
+
+prod-resend-notifications:
+	@./scripts/prod-ops.sh $(DRY_FLAG) resend-notifications
 
