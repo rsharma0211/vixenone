@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { List, Plus, Settings, HelpCircle } from 'lucide-react';
+import { List, Plus, Settings, HelpCircle, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -66,6 +66,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
     (location.pathname.startsWith('/evaluations/') && !location.pathname.startsWith('/evaluations/new'));
 
   const isSettingsActive = location.pathname === '/settings';
+  const isAdminActive = location.pathname === '/admin';
+  const isAdmin = Boolean(profile?.is_admin);
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -223,6 +225,26 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   </TooltipTrigger>
                   <TooltipContent side="right">Help</TooltipContent>
                 </Tooltip>
+
+                {isAdmin && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <NavLink
+                        to="/admin"
+                        aria-label="Admin"
+                        className={cn(
+                          "w-10 h-10 mx-auto rounded-lg flex items-center justify-center transition-colors",
+                          isAdminActive
+                            ? "bg-muted-surface text-navy font-semibold"
+                            : "text-muted hover:bg-surface hover:text-text"
+                        )}
+                      >
+                        <Shield className="w-5 h-5" />
+                      </NavLink>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">Admin</TooltipContent>
+                  </Tooltip>
+                )}
               </>
             ) : (
               <>
@@ -245,6 +267,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   <HelpCircle className="w-4 h-4" />
                   <span>Help</span>
                 </button>
+                {isAdmin && (
+                  <NavLink
+                    to="/admin"
+                    className={cn(
+                      "flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors",
+                      isAdminActive
+                        ? "bg-muted-surface text-navy font-semibold"
+                        : "text-text hover:bg-background"
+                    )}
+                  >
+                    <Shield className="w-4 h-4" />
+                    <span>Admin</span>
+                  </NavLink>
+                )}
               </>
             )}
           </div>

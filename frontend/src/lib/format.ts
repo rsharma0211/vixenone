@@ -79,3 +79,35 @@ export function formatPrintDate(date: Date = new Date()): string {
   return `${day} ${month} ${year}`;
 }
 
+/**
+ * Format an ISO UTC timestamp in IST (Asia/Kolkata) as "DD Mon YYYY, HH:MM IST".
+ */
+export function formatDateTimeIst(isoDate: string | null | undefined): string {
+  if (!isoDate) {
+    return '—';
+  }
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) {
+    return isoDate;
+  }
+  const parts = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? '';
+
+  const day = get('day');
+  const month = get('month');
+  const year = get('year');
+  const hour = get('hour');
+  const minute = get('minute');
+  return `${day} ${month} ${year}, ${hour}:${minute} IST`;
+}
+

@@ -663,6 +663,7 @@ def test_export_accounts_csv_and_paid_reset_rule(monkeypatch, capsys):
         "evaluation_limit",
         "evaluations_total",
         "plan_changed_at",
+        "linked_lead_company_name",
     ]
 
     by_id = {row[0]: row for row in parsed[1:]}

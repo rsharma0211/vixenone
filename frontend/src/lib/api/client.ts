@@ -14,6 +14,10 @@ import type {
   EvaluationResultsResponse,
   ChatTurnRequest,
   ChatTurnResponse,
+  AdminAccountsResponse,
+  AdminLeadsResponse,
+  AdminPlanChangeRequest,
+  AdminPlanChangeResponse,
   Schemas,
 } from '@/lib/types';
 
@@ -49,6 +53,7 @@ export interface UserProfile {
   email: string;
   display_name: string;
   role?: UserRole;
+  is_admin?: boolean;
   plan?: UserPlan;
 }
 
@@ -677,6 +682,135 @@ class ApiClient {
       response.status
     );
   }
+
+  // --- Admin ---
+  async getAdminAccounts(): Promise<AdminAccountsResponse> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(`${BASE_URL}/api/admin/accounts`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+    });
+    return this.handleResponse<AdminAccountsResponse>(response);
+  }
+
+  async getAdminLeads(): Promise<AdminLeadsResponse> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(`${BASE_URL}/api/admin/leads`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+    });
+    return this.handleResponse<AdminLeadsResponse>(response);
+  }
+
+  async changeAdminAccountPlan(
+    accountId: string,
+    payload: AdminPlanChangeRequest
+  ): Promise<AdminPlanChangeResponse> {
+    const headers = await this.getAuthHeader();
+    const body = buildPlanChangeBody(payload);
+    const response = await fetch(
+      `${BASE_URL}/api/admin/accounts/${encodeURIComponent(accountId)}/plan`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      }
+    );
+    return this.handleResponse<AdminPlanChangeResponse>(response);
+  }
+
+  async downloadAdminAccountsCsv(): Promise<{ blob: Blob; filename: string }> {
+    return this.downloadCsv('/api/admin/accounts.csv', 'accounts');
+  }
+
+  async downloadAdminLeadsCsv(): Promise<{ blob: Blob; filename: string }> {
+    return this.downloadCsv('/api/admin/leads.csv', 'leads');
+  }
+
+  private async downloadCsv(
+    path: string,
+    resource: 'accounts' | 'leads'
+  ): Promise<{ blob: Blob; filename: string }> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(`${BASE_URL}${path}`, {
+      method: 'GET',
+      headers: {
+        ...headers,
+      },
+    });
+    if (!response.ok) {
+      await this.handleResponse<never>(response);
+    }
+    const blob = await response.blob();
+    const fallbackFilename = buildAdminCsvFallbackFilename(resource);
+    const filename = parseContentDispositionFilename(
+      response.headers.get('Content-Disposition'),
+      fallbackFilename
+    );
+    return { blob, filename };
+  }
+}
+
+function buildPlanChangeBody(
+  payload: AdminPlanChangeRequest
+): Record<string, unknown> {
+  if (payload.action === 'mark-paid') {
+    return {
+      action: 'mark-paid',
+      limit: payload.limit,
+      apply: payload.apply,
+    };
+  }
+  if (payload.action === 'extend-trial') {
+    return {
+      action: 'extend-trial',
+      days: payload.days,
+      apply: payload.apply,
+    };
+  }
+  return {
+    action: 'end-paid',
+    apply: payload.apply,
+  };
+}
+
+function buildAdminCsvFallbackFilename(
+  resource: 'accounts' | 'leads',
+  now: Date = new Date()
+): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const timestamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+  return `vixenone-${resource}-${timestamp}.csv`;
+}
+
+function parseContentDispositionFilename(
+  header: string | null,
+  fallback: string
+): string {
+  if (!header) return fallback;
+  const utf8Match = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(
+        utf8Match[1].trim().replace(/^["']|["']$/g, '')
+      );
+      if (decoded) return decoded;
+    } catch {
+      // Fall through to standard filename match
+    }
+  }
+  const match = header.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\s]+)/i);
+  const raw = match?.[1] ?? match?.[2];
+  return raw && raw.trim() ? raw.trim() : fallback;
 }
 
 export const apiClient = new ApiClient();

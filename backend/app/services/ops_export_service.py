@@ -53,6 +53,7 @@ ACCOUNTS_CSV_HEADERS: List[str] = [
     "evaluation_limit",
     "evaluations_total",
     "plan_changed_at",
+    "linked_lead_company_name",
 ]
 
 
@@ -118,6 +119,7 @@ async def build_accounts_csv_rows(session: AsyncSession) -> List[List[str]]:
                 str(record.evaluation_limit) if record.evaluation_limit is not None else "",
                 str(record.evaluations_total),
                 _format_utc_iso(record.plan_changed_at),
+                sanitize_csv_text(record.linked_lead_company_name),
             ]
         )
     return rows

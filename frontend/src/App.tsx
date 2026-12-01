@@ -1,6 +1,7 @@
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
 import { AuthProvider } from '@/lib/auth/AuthContext';
 import { RequireAuth } from '@/components/auth/RequireAuth';
+import { RequireAdmin } from '@/components/auth/RequireAdmin';
 import { AppShell } from '@/components/layout/AppShell';
 import { EvaluationLayout } from '@/components/layout/EvaluationLayout';
 import { LandingPage } from '@/pages/LandingPage';
@@ -16,6 +17,7 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { RequirementsReviewPage } from '@/pages/RequirementsReviewPage';
 import { ComparisonPage } from '@/pages/ComparisonPage';
 import { RecommendationPage } from '@/pages/RecommendationPage';
+import { AdminPage } from '@/pages/AdminPage';
 
 const router = createBrowserRouter([
   {
@@ -60,6 +62,14 @@ const router = createBrowserRouter([
       {
         path: '/profile',
         element: <ProfilePage />,
+      },
+      {
+        path: '/admin',
+        element: (
+          <RequireAdmin>
+            <AdminPage />
+          </RequireAdmin>
+        ),
       },
       {
         path: '/dev/components',

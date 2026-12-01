@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text
 from app.cli.set_admin import run_set_admin
 from app.core import clock
 from app.core.auth import require_admin
+from app.core.config import settings
 from app.core.database import async_session
 from app.main import app
 from app.models.company import Company
@@ -655,15 +656,18 @@ def test_golden_csv_exports(monkeypatch):
     comp_internal_id = uuid.UUID("00000000-0000-0000-0000-000000000101")
     comp_paid_id = uuid.UUID("00000000-0000-0000-0000-000000000102")
     comp_trial_id = uuid.UUID("00000000-0000-0000-0000-000000000103")
+    comp_empty_name_id = uuid.UUID("00000000-0000-0000-0000-000000000104")
 
     user_internal_id = uuid.UUID("00000000-0000-0000-0000-000000000201")
     user_paid_1_id = uuid.UUID("00000000-0000-0000-0000-000000000202")
     user_paid_2_id = uuid.UUID("00000000-0000-0000-0000-000000000203")
     user_trial_id = uuid.UUID("00000000-0000-0000-0000-000000000204")
+    user_empty_name_id = uuid.UUID("00000000-0000-0000-0000-000000000205")
 
     lead_linked_id = uuid.UUID("00000000-0000-0000-0000-000000000301")
     lead_unclaimed_id = uuid.UUID("00000000-0000-0000-0000-000000000302")
     lead_repeat_id = uuid.UUID("00000000-0000-0000-0000-000000000303")
+    lead_empty_name_id = uuid.UUID("00000000-0000-0000-0000-000000000304")
 
     async def _seed_and_export() -> tuple[str, str]:
         async with async_session() as s:
@@ -713,7 +717,20 @@ def test_golden_csv_exports(monkeypatch):
                 evaluations_total=2,
                 created_at=datetime(2026, 12, 1, 8, 0, 0, tzinfo=timezone.utc),
             )
-            s.add_all([comp_internal, comp_paid, comp_trial])
+            comp_empty_name = Company(
+                id=comp_empty_name_id,
+                name="",
+                plan="trial",
+                plan_changed_at=datetime(2026, 12, 6, 10, 0, 0, tzinfo=timezone.utc),
+                trial_started_at=datetime(2026, 12, 6, 10, 0, 0, tzinfo=timezone.utc),
+                trial_ends_at=datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc),
+                period_started_at=None,
+                evaluation_limit=5,
+                evaluations_used=0,
+                evaluations_total=0,
+                created_at=datetime(2026, 12, 6, 10, 0, 0, tzinfo=timezone.utc),
+            )
+            s.add_all([comp_internal, comp_paid, comp_trial, comp_empty_name])
             await s.flush()
 
             u_internal = User(
@@ -753,7 +770,16 @@ def test_golden_csv_exports(monkeypatch):
                 role=UserRole.FACILITIES_MANAGER,
                 created_at=datetime(2026, 12, 1, 8, 2, 0, tzinfo=timezone.utc),
             )
-            s.add_all([u_internal, u_paid_1, u_paid_2, u_trial])
+            u_empty_name = User(
+                id=user_empty_name_id,
+                company_id=comp_empty_name_id,
+                firebase_uid="uid-golden-empty",
+                email="empty@emptyco.in",
+                display_name="Empty Co User",
+                role=UserRole.FACILITIES_MANAGER,
+                created_at=datetime(2026, 12, 6, 10, 2, 0, tzinfo=timezone.utc),
+            )
+            s.add_all([u_internal, u_paid_1, u_paid_2, u_trial, u_empty_name])
             await s.flush()
 
             lead_linked = TrialLead(
@@ -805,7 +831,25 @@ def test_golden_csv_exports(monkeypatch):
                 notification_status="pending",
                 created_at=datetime(2026, 12, 5, 11, 0, 0, tzinfo=timezone.utc),
             )
-            s.add_all([lead_linked, lead_unclaimed, lead_repeat])
+            lead_empty_name = TrialLead(
+                id=lead_empty_name_id,
+                full_name="Empty Co Lead",
+                company_name="=EVIL(1+1)",
+                email="empty@emptyco.in",
+                phone="+919800000003",
+                designation="Manager",
+                country="india",
+                evaluation_area="housekeeping",
+                client_ip=None,
+                consent_at=datetime(2026, 12, 6, 10, 0, 0, tzinfo=timezone.utc),
+                consent_version="v1",
+                notification_status="sent",
+                claimed_company_id=comp_empty_name_id,
+                claimed_user_id=user_empty_name_id,
+                claimed_at=datetime(2026, 12, 6, 10, 5, 0, tzinfo=timezone.utc),
+                created_at=datetime(2026, 12, 6, 10, 0, 0, tzinfo=timezone.utc),
+            )
+            s.add_all([lead_linked, lead_unclaimed, lead_repeat, lead_empty_name])
             await s.flush()
 
             s.add_all(
@@ -831,6 +875,17 @@ def test_golden_csv_exports(monkeypatch):
                         lead_id=lead_repeat_id,
                         created_at=datetime(2026, 12, 5, 11, 0, 0, tzinfo=timezone.utc),
                     ),
+                    FunnelEvent(
+                        event_type="enquiry_submitted",
+                        lead_id=lead_empty_name_id,
+                        created_at=datetime(2026, 12, 6, 10, 0, 0, tzinfo=timezone.utc),
+                    ),
+                    FunnelEvent(
+                        event_type="signup_completed",
+                        lead_id=lead_empty_name_id,
+                        company_id=comp_empty_name_id,
+                        created_at=datetime(2026, 12, 6, 10, 5, 0, tzinfo=timezone.utc),
+                    ),
                 ]
             )
             await s.commit()
@@ -854,15 +909,17 @@ def test_golden_csv_exports(monkeypatch):
             "VXT-000001,Asha Rao,Trial Linked Co,asha@trialco.in,+919800000001,Facilities Head,india,housekeeping,203.0.113.10,,2026-12-01T08:00:00+00:00,sent,signup_completed,00000000-0000-0000-0000-000000000103,trial,2",
             "VXT-000002,'=SUM(A1:A2),Unclaimed Co,unclaimed@example.com,+919800000002,Buyer,uae,security,,,2026-12-02T09:00:00+00:00,failed,enquiry_submitted,,,",
             "VXT-000003,Asha Rao,Trial Linked Co,asha@trialco.in,+919800000001,Facilities Head,india,maintenance,203.0.113.11,VXT-000001,2026-12-05T11:00:00+00:00,pending,enquiry_submitted,,,",
+            "VXT-000004,Empty Co Lead,'=EVIL(1+1),empty@emptyco.in,+919800000003,Manager,india,housekeeping,,,2026-12-06T10:00:00+00:00,sent,signup_completed,00000000-0000-0000-0000-000000000104,trial,0",
             "",
         ]
     )
     expected_accounts_csv = "\n".join(
         [
-            "account_id,company_name,user_emails,plan,created_at,trial_ends_at,evaluations_used,evaluation_limit,evaluations_total,plan_changed_at",
-            "00000000-0000-0000-0000-000000000101,Internal Ops Co,internal@vixenone.app,internal,2026-09-01T00:00:00+00:00,,4,,4,",
-            "00000000-0000-0000-0000-000000000102,Paid Earlier Month Co,alpha@paidco.in; beta@paidco.in,paid,2026-10-10T09:00:00+00:00,2026-10-24T09:00:00+00:00,0,20,15,2026-11-01T00:00:00+00:00",
-            "00000000-0000-0000-0000-000000000103,Trial Linked Co,trial@trialco.in,trial,2026-12-01T08:00:00+00:00,2026-12-15T08:00:00+00:00,2,5,2,2026-12-01T08:00:00+00:00",
+            "account_id,company_name,user_emails,plan,created_at,trial_ends_at,evaluations_used,evaluation_limit,evaluations_total,plan_changed_at,linked_lead_company_name",
+            "00000000-0000-0000-0000-000000000101,Internal Ops Co,internal@vixenone.app,internal,2026-09-01T00:00:00+00:00,,4,,4,,",
+            "00000000-0000-0000-0000-000000000102,Paid Earlier Month Co,alpha@paidco.in; beta@paidco.in,paid,2026-10-10T09:00:00+00:00,2026-10-24T09:00:00+00:00,0,20,15,2026-11-01T00:00:00+00:00,",
+            "00000000-0000-0000-0000-000000000103,Trial Linked Co,trial@trialco.in,trial,2026-12-01T08:00:00+00:00,2026-12-15T08:00:00+00:00,2,5,2,2026-12-01T08:00:00+00:00,Trial Linked Co",
+            "00000000-0000-0000-0000-000000000104,,empty@emptyco.in,trial,2026-12-06T10:00:00+00:00,2026-12-20T10:00:00+00:00,0,5,0,2026-12-06T10:00:00+00:00,'=EVIL(1+1)",
             "",
         ]
     )
@@ -2293,3 +2350,52 @@ def test_admin_csv_filename_uses_utc_timestamp_from_clock(monkeypatch, path, exp
 
     assert resp.status_code == 200
     assert resp.headers["content-disposition"] == f'attachment; filename="{expected_filename}"'
+
+
+def test_admin_accounts_csv_cors_allowed_origin_exposes_content_disposition():
+    _, _, admin_uid = _run(
+        _create_company_and_user(
+            email=f"admin-cors-ok-{uuid.uuid4().hex[:8]}@vixenone.app",
+            is_admin=True,
+        )
+    )
+    allowed_origin = settings.CORS_ORIGINS[0]
+    with patch(
+        "firebase_admin.auth.verify_id_token",
+        return_value={"uid": admin_uid, "email": "admin@vixenone.app"},
+    ):
+        resp = client.get(
+            "/api/admin/accounts.csv",
+            headers={
+                "Authorization": "Bearer valid_token",
+                "Origin": allowed_origin,
+            },
+        )
+
+    assert resp.status_code == 200
+    exposed = [h.strip().lower() for h in resp.headers.get("access-control-expose-headers", "").split(",") if h.strip()]
+    assert "content-disposition" in exposed
+    assert "content-disposition" in resp.headers
+
+
+def test_admin_accounts_csv_cors_disallowed_origin_omits_allow_origin():
+    _, _, admin_uid = _run(
+        _create_company_and_user(
+            email=f"admin-cors-bad-{uuid.uuid4().hex[:8]}@vixenone.app",
+            is_admin=True,
+        )
+    )
+    with patch(
+        "firebase_admin.auth.verify_id_token",
+        return_value={"uid": admin_uid, "email": "admin@vixenone.app"},
+    ):
+        resp = client.get(
+            "/api/admin/accounts.csv",
+            headers={
+                "Authorization": "Bearer valid_token",
+                "Origin": "https://not-allowed.example.com",
+            },
+        )
+
+    assert resp.status_code == 200
+    assert "access-control-allow-origin" not in resp.headers

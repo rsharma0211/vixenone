@@ -20,6 +20,8 @@ export type ClaimTrialLeadResult =
 interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
+  profileLoading: boolean;
+  profileError: string | null;
   initials: string;
   loading: boolean;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
@@ -110,29 +112,44 @@ export function getInitials(name?: string | null): string {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileLoading, setProfileLoading] = useState<boolean>(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const loadedUidRef = useRef<string | null>(null);
   const profileLoadWaitersRef = useRef<Map<string, ProfileLoadWaiter[]>>(new Map());
 
   const fetchProfile = useCallback(async (firebaseUser: User): Promise<UserProfile> => {
+    if (auth.currentUser?.uid === firebaseUser.uid) {
+      setProfileLoading(true);
+      setProfileError(null);
+    }
     try {
       const userProfile = await apiClient.getMe();
       if (auth.currentUser?.uid === firebaseUser.uid) {
         setProfile(userProfile);
+        setProfileError(null);
       }
       return userProfile;
-    } catch {
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to load user profile.';
       // Fallback to Firebase user info if backend fails momentarily
       const fallback: UserProfile = {
         uid: firebaseUser.uid,
         email: firebaseUser.email || '',
         display_name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
         role: 'facilities_manager',
+        is_admin: false,
       };
       if (auth.currentUser?.uid === firebaseUser.uid) {
+        setProfileError(message);
         setProfile(fallback);
       }
       return fallback;
+    } finally {
+      if (auth.currentUser?.uid === firebaseUser.uid) {
+        setProfileLoading(false);
+      }
     }
   }, []);
 
@@ -180,6 +197,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(firebaseUser);
       if (firebaseUser) {
         loadedUidRef.current = null;
+        setProfileLoading(true);
+        setProfileError(null);
         await claimStoredTrialLead();
         if (auth.currentUser?.uid !== firebaseUser.uid) {
           return;
@@ -197,6 +216,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         loadedUidRef.current = null;
         setProfile(null);
+        setProfileError(null);
+        setProfileLoading(false);
         profileLoadWaitersRef.current.forEach((waiters) => {
           waiters.forEach((waiter) =>
             waiter.reject(new Error('Authentication state changed to signed out.'))
@@ -248,6 +269,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await firebaseSignOut(auth);
     loadedUidRef.current = null;
     setProfile(null);
+    setProfileError(null);
+    setProfileLoading(false);
   };
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
@@ -268,6 +291,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         profile,
+        profileLoading,
+        profileError,
         initials,
         loading,
         signInWithEmail,
