@@ -70,6 +70,11 @@ class TrialLead(Base):
         ForeignKey("companies.id"),
         nullable=True,
     )
+    claimed_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True,
+    )
     claimed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -79,11 +84,22 @@ class TrialLead(Base):
     )
 
 
+FUNNEL_EVENT_TYPES = (
+    "enquiry_submitted",
+    "signup_completed",
+    "first_evaluation_completed",
+    "converted_to_paid",
+    "trial_extended",
+    "quota_changed",
+    "paid_ended",
+)
+
+
 class FunnelEvent(Base):
     __tablename__ = "funnel_events"
     __table_args__ = (
         CheckConstraint(
-            "event_type IN ('enquiry_submitted', 'signup_completed', 'first_evaluation_completed', 'converted_to_paid')",
+            "event_type IN ('enquiry_submitted', 'signup_completed', 'first_evaluation_completed', 'converted_to_paid', 'trial_extended', 'quota_changed', 'paid_ended')",
             name="ck_funnel_events_event_type",
         ),
     )

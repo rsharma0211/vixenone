@@ -45,10 +45,10 @@ async def create_evaluation(
     db: AsyncSession = Depends(get_db),
 ) -> EvaluationDetailResponse:
     user = await UserService.get_or_create_profile(db, current_user)
-    await EvaluationService.validate_company_location(db, user.company_id, payload.location_id)
-    eval_obj = await EvaluationRepository.create(
+    eval_obj = await EvaluationService.create_evaluation(
         db,
         user.id,
+        user.company_id,
         title=payload.title,
         category=payload.category,
         vendor_names=payload.vendor_names,

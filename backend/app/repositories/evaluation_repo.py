@@ -97,6 +97,7 @@ class EvaluationRepository:
         category: str,
         vendor_names: Optional[List[str]] = None,
         location_id: Optional[uuid.UUID] = None,
+        commit: bool = True,
     ) -> Evaluation:
         eval_obj = Evaluation(
             id=uuid.uuid4(),
@@ -117,7 +118,10 @@ class EvaluationRepository:
             )
             session.add(vendor)
 
-        await session.commit()
+        if commit:
+            await session.commit()
+        else:
+            await session.flush()
         created_eval = await EvaluationRepository.get_by_id(session, user_id, eval_obj.id)
         assert created_eval is not None
         return created_eval

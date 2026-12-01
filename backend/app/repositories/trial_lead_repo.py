@@ -117,6 +117,14 @@ class TrialLeadRepository:
         return event
 
     @staticmethod
+    async def get_by_id_for_update(
+        session: AsyncSession, lead_id: uuid.UUID
+    ) -> Optional[TrialLead]:
+        stmt = select(TrialLead).where(TrialLead.id == lead_id).with_for_update()
+        res = await session.execute(stmt)
+        return res.scalar_one_or_none()
+
+    @staticmethod
     async def list_failed_notifications(session: AsyncSession) -> List[TrialLead]:
         stmt = (
             select(TrialLead)

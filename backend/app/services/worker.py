@@ -12,6 +12,7 @@ from app.llm.client import (
     PageText,
     VendorAnalysisResult,
 )
+from app.models.company import Company
 from app.models.criteria import EvaluationCriterion
 from app.models.evaluation import (
     AnalysisJob,
@@ -25,6 +26,8 @@ from app.models.evaluation import (
     Requirement,
     Vendor,
 )
+from app.models.trial import FunnelEvent, TrialLead
+from app.models.user import User
 from app.schemas.criteria import BUILTIN_CRITERIA_DEFAULTS
 from app.services.ingestion import extract_docx_pages
 from app.services.scoring import (
@@ -1070,6 +1073,40 @@ async def _run_analyse(
         if eval_obj is not None:
             eval_obj.status = "analysed"
             eval_obj.updated_at = finish_now
+
+            eval_user = await session.get(User, eval_obj.user_id)
+            if eval_user is not None and eval_user.company_id is not None:
+                await session.execute(
+                    select(Company.id)
+                    .where(Company.id == eval_user.company_id)
+                    .with_for_update()
+                )
+                existing_first_event = (
+                    await session.execute(
+                        select(FunnelEvent.id)
+                        .where(
+                            FunnelEvent.company_id == eval_user.company_id,
+                            FunnelEvent.event_type == "first_evaluation_completed",
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if existing_first_event is None:
+                    linked_lead_id = (
+                        await session.execute(
+                            select(TrialLead.id)
+                            .where(TrialLead.claimed_company_id == eval_user.company_id)
+                            .order_by(TrialLead.claimed_at.asc(), TrialLead.id.asc())
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    session.add(
+                        FunnelEvent(
+                            event_type="first_evaluation_completed",
+                            company_id=eval_user.company_id,
+                            lead_id=linked_lead_id,
+                        )
+                    )
 
         job = await session.get(AnalysisJob, job_id)
         if job is not None:

@@ -7,6 +7,7 @@ from sqlalchemy.sql import func
 
 from app.models.company import Company
 from app.models.user import User
+from app.repositories.company_repo import CompanyRepository
 from app.schemas.user import UserRole
 
 
@@ -43,7 +44,11 @@ class UserRepository:
 
         new_company_id = uuid.uuid4()
         await session.execute(
-            insert(Company).values(id=new_company_id, name=None)
+            insert(Company).values(
+                id=new_company_id,
+                name=None,
+                **CompanyRepository.new_trial_company_values(),
+            )
         )
 
         insert_stmt = (

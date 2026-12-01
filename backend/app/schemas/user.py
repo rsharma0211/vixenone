@@ -1,5 +1,6 @@
+from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Literal, Optional
 import uuid
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -10,11 +11,21 @@ class UserRole(str, Enum):
     APPROVER = "approver"
 
 
+class UserPlanResponse(BaseModel):
+    plan: Literal["trial", "paid", "internal", "ended"]
+    trial_ends_at: Optional[datetime] = None
+    days_left: Optional[int] = None
+    evaluations_used: int
+    evaluation_limit: Optional[int] = None
+    limit_resets_at: Optional[datetime] = None
+
+
 class UserProfileResponse(BaseModel):
     id: uuid.UUID
     email: str
     display_name: str
     role: UserRole
+    plan: UserPlanResponse
 
     model_config = ConfigDict(from_attributes=True)
 

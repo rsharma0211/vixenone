@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     TRIAL_ENQUIRY_RATE_WINDOW_SECONDS: int = 600
     TRIAL_ENQUIRY_DUPLICATE_HOURS: int = 24
     TRIAL_ENQUIRY_IP_HINT_DAYS: int = 30
+    TRIAL_DAYS: int = 14
+    TRIAL_EVALUATION_LIMIT: int = 5
+    SUPPORT_EMAIL: str = "hello@webitmore.com"
 
     @property
     def is_smtp_configured(self) -> bool:

@@ -1,4 +1,5 @@
-from typing import List, Optional, Tuple
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
 import uuid
 from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select
@@ -6,12 +7,29 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
+from app.core.config import settings
 from app.models.company import Company, Location
 from app.models.evaluation import Evaluation
 from app.models.user import User
 
 
 class CompanyRepository:
+    @staticmethod
+    def new_trial_company_values(now: Optional[datetime] = None) -> Dict[str, Any]:
+        """Single company-creation step setting initial trial plan fields."""
+        now_utc = now if now is not None else clock.get_utc_now()
+        return {
+            "plan": "trial",
+            "plan_changed_at": now_utc,
+            "trial_started_at": now_utc,
+            "trial_ends_at": now_utc + timedelta(days=settings.TRIAL_DAYS),
+            "period_started_at": None,
+            "evaluation_limit": settings.TRIAL_EVALUATION_LIMIT,
+            "evaluations_used": 0,
+            "evaluations_total": 0,
+        }
+
     @staticmethod
     async def get_or_create_for_user(
         session: AsyncSession, user: User
@@ -26,7 +44,11 @@ class CompanyRepository:
         new_cid = user.company_id or uuid.uuid4()
         await session.execute(
             insert(Company)
-            .values(id=new_cid, name=None)
+            .values(
+                id=new_cid,
+                name=None,
+                **CompanyRepository.new_trial_company_values(),
+            )
             .on_conflict_do_nothing(index_elements=["id"])
         )
         if user.company_id != new_cid:

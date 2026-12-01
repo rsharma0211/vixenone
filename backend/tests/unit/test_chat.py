@@ -372,7 +372,13 @@ async def test_active_job_plain_english_reply_no_500():
 
     # Create evaluation in DB and attach an active job
     async with async_session() as s:
-        comp = Company(id=uuid.uuid4(), name=None)
+        from app.repositories.company_repo import CompanyRepository
+
+        comp = Company(
+            id=uuid.uuid4(),
+            name=None,
+            **CompanyRepository.new_trial_company_values(),
+        )
         s.add(comp)
         await s.flush()
         user = User(
@@ -993,7 +999,13 @@ async def test_change_details_category_pest_control():
     company_id = uuid.uuid4()
 
     async with async_session() as s:
-        co = Company(id=company_id, name="Pest Co")
+        from app.repositories.company_repo import CompanyRepository
+
+        co = Company(
+            id=company_id,
+            name="Pest Co",
+            **CompanyRepository.new_trial_company_values(),
+        )
         s.add(co)
         usr = User(
             id=uuid.uuid4(),
@@ -1061,7 +1073,13 @@ async def test_title_keeps_words_when_no_location_parsed():
     company_id = uuid.uuid4()
 
     async with async_session() as s:
-        co = Company(id=company_id, name="Security Co")
+        from app.repositories.company_repo import CompanyRepository
+
+        co = Company(
+            id=company_id,
+            name="Security Co",
+            **CompanyRepository.new_trial_company_values(),
+        )
         s.add(co)
         usr = User(
             id=uuid.uuid4(),

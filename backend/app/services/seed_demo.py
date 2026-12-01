@@ -64,9 +64,14 @@ async def seed_demo_data(
         user = users[0]
         user_id = user.id
 
-        # 1. Ensure company exists and set demo company name
+        # 1. Ensure company exists and set demo company name and internal plan
         company = await CompanyRepository.get_or_create_for_user(session, user)
         company.name = DEMO_COMPANY_NAME
+        company.plan = "internal"
+        company.evaluation_limit = None
+        company.trial_started_at = None
+        company.trial_ends_at = None
+        company.period_started_at = None
         company.updated_at = func.now()
         await session.flush()
 

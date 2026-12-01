@@ -15,7 +15,7 @@ async def get_my_profile(
     db: AsyncSession = Depends(get_db),
 ) -> UserProfileResponse:
     user = await UserService.get_or_create_profile(db, current_user)
-    return UserProfileResponse.model_validate(user)
+    return await UserService.get_profile_response(db, user)
 
 
 @router.put("/me", response_model=UserProfileResponse)
@@ -25,4 +25,4 @@ async def update_my_profile(
     db: AsyncSession = Depends(get_db),
 ) -> UserProfileResponse:
     user = await UserService.update_profile(db, current_user, payload)
-    return UserProfileResponse.model_validate(user)
+    return await UserService.get_profile_response(db, user)

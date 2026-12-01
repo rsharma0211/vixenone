@@ -9,8 +9,11 @@ from typing import Deque, Dict, Optional
 from fastapi import BackgroundTasks, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.config import settings
 from app.core.ip import get_client_ip
+from app.models.user import User
+from app.repositories.company_repo import CompanyRepository
 from app.repositories.trial_lead_repo import TrialLeadRepository
 from app.schemas.trial import TrialEnquiryCreate, TrialEnquiryResponse, format_reference
 from app.services.trial_notification_service import send_lead_notification
@@ -127,3 +130,40 @@ class TrialLeadService:
             lead_id=lead.id,
             reference=ref,
         )
+
+    @staticmethod
+    async def claim_lead(
+        session: AsyncSession,
+        user: User,
+        lead_id_raw: str,
+    ) -> None:
+        try:
+            lead_uuid = uuid.UUID(lead_id_raw)
+        except ValueError:
+            logger.info("Trial lead claim ignored invalid_uuid lead_id=%s", lead_id_raw)
+            return
+
+        lead = await TrialLeadRepository.get_by_id_for_update(session, lead_uuid)
+        if lead is None:
+            logger.info("Trial lead claim ignored not_found lead_id=%s", lead_uuid)
+            return
+
+        ref = format_reference(lead.reference_number)
+        company = await CompanyRepository.get_or_create_for_user(session, user)
+
+        if lead.claimed_company_id is not None:
+            if lead.claimed_company_id == company.id:
+                return
+            logger.info("Trial lead claim ignored already_claimed reference=%s", ref)
+            return
+
+        lead.claimed_company_id = company.id
+        lead.claimed_user_id = user.id
+        lead.claimed_at = clock.get_utc_now()
+        await TrialLeadRepository.add_funnel_event(
+            session,
+            event_type="signup_completed",
+            lead_id=lead.id,
+            company_id=company.id,
+        )
+        await session.commit()
