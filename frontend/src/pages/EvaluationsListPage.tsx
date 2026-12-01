@@ -10,6 +10,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/AuthContext';
+import { getNewEvaluationDisabledReason } from '@/lib/plan';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -19,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import { getEvaluationEntryPath } from '@/lib/evaluationRouting';
 import { LifecycleStatus } from '@/components/status/LifecycleStatus';
 import { KpiTile } from '@/components/KpiTile';
@@ -34,6 +37,8 @@ type KpiFilter = 'total' | 'needs_action' | 'analysed' | 'open_clarifications' |
 
 export const EvaluationsListPage: React.FC = () => {
   const navigate = useNavigate();
+  const { profile } = useAuth();
+  const newEvalDisabledReason = getNewEvaluationDisabledReason(profile?.plan);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -210,7 +215,9 @@ export const EvaluationsListPage: React.FC = () => {
         <div className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg p-6 text-center text-sm space-y-3">
           <div className="flex items-center justify-center gap-2 text-status-noncompliant-text font-medium">
             <AlertCircle className="w-5 h-5" />
-            <span>Failed to load evaluations: {error}</span>
+            <span>
+              Failed to load evaluations: <SupportEmailText text={error} />
+            </span>
           </div>
           <Button variant="outline" size="sm" onClick={fetchEvaluations}>
             Try again
@@ -245,15 +252,21 @@ export const EvaluationsListPage: React.FC = () => {
               Upload a requirements document and 2–3 vendor proposals to get an evidence-backed comparison.
             </p>
           </div>
-          <div className="pt-2">
+          <div className="pt-2 flex flex-col items-center gap-1.5">
             <Button
               variant="primary"
+              disabled={Boolean(newEvalDisabledReason)}
               onClick={() => navigate('/evaluations/new')}
               className="gap-1.5 font-semibold"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>New evaluation</span>
             </Button>
+            {newEvalDisabledReason && (
+              <p className="text-xs text-muted">
+                <SupportEmailText text={newEvalDisabledReason} />
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -272,20 +285,30 @@ export const EvaluationsListPage: React.FC = () => {
             Compare vendor proposals against your requirements.
           </p>
         </div>
-        <Button
-          variant="primary"
-          onClick={() => navigate('/evaluations/new')}
-          className="gap-1.5 font-semibold"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span>New evaluation</span>
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          <Button
+            variant="primary"
+            disabled={Boolean(newEvalDisabledReason)}
+            onClick={() => navigate('/evaluations/new')}
+            className="gap-1.5 font-semibold"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <span>New evaluation</span>
+          </Button>
+          {newEvalDisabledReason && (
+            <span className="text-xs text-muted">
+              <SupportEmailText text={newEvalDisabledReason} />
+            </span>
+          )}
+        </div>
       </div>
 
       {error && (
         <div className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg px-4 py-3 text-sm text-status-noncompliant-text flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
+          <span>
+            <SupportEmailText text={error} />
+          </span>
         </div>
       )}
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { List, Plus, Settings, HelpCircle } from 'lucide-react';
+import { List, Plus, Settings, HelpCircle, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -11,8 +11,11 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { apiClient } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/AuthContext';
 import { getEvaluationEntryPath } from '@/lib/evaluationRouting';
 import { EVALUATION_CHANGED_EVENT } from '@/lib/events';
+import { getNewEvaluationDisabledReason } from '@/lib/plan';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import type { EvaluationSummaryResponse } from '@/lib/types';
 
 interface SidebarProps {
@@ -22,6 +25,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { profile } = useAuth();
+  const newEvalDisabledReason = getNewEvaluationDisabledReason(profile?.plan);
 
   const [recentEvaluations, setRecentEvaluations] = useState<EvaluationSummaryResponse[]>([]);
 
@@ -61,6 +66,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
     (location.pathname.startsWith('/evaluations/') && !location.pathname.startsWith('/evaluations/new'));
 
   const isSettingsActive = location.pathname === '/settings';
+  const isAdminActive = location.pathname === '/admin';
+  const isAdmin = Boolean(profile?.is_admin);
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -78,23 +85,39 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
               <TooltipTrigger asChild>
                 <button
                   type="button"
+                  disabled={Boolean(newEvalDisabledReason)}
                   onClick={() => navigate('/evaluations/new')}
-                  className="w-10 h-10 mx-auto rounded-lg bg-accent text-navy font-semibold flex items-center justify-center hover:bg-accent-hover transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  className={cn(
+                    "w-10 h-10 mx-auto rounded-lg bg-accent text-navy font-semibold flex items-center justify-center hover:bg-accent-hover transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-ring",
+                    newEvalDisabledReason && "opacity-50 cursor-not-allowed hover:bg-accent"
+                  )}
                 >
                   <Plus className="w-5 h-5 stroke-[2.5]" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="right">New evaluation</TooltipContent>
+              <TooltipContent side="right">
+                {newEvalDisabledReason
+                  ? `New evaluation — ${newEvalDisabledReason}`
+                  : 'New evaluation'}
+              </TooltipContent>
             </Tooltip>
           ) : (
-            <Button
-              variant="primary"
-              onClick={() => navigate('/evaluations/new')}
-              className="w-full justify-center gap-1.5 font-semibold"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>New evaluation</span>
-            </Button>
+            <div>
+              <Button
+                variant="primary"
+                disabled={Boolean(newEvalDisabledReason)}
+                onClick={() => navigate('/evaluations/new')}
+                className="w-full justify-center gap-1.5 font-semibold"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>New evaluation</span>
+              </Button>
+              {newEvalDisabledReason && (
+                <p className="mt-1.5 text-xs text-muted text-center">
+                  <SupportEmailText text={newEvalDisabledReason} />
+                </p>
+              )}
+            </div>
           )}
 
           {/* Navigation Items */}
@@ -202,6 +225,26 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   </TooltipTrigger>
                   <TooltipContent side="right">Help</TooltipContent>
                 </Tooltip>
+
+                {isAdmin && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <NavLink
+                        to="/admin"
+                        aria-label="Admin"
+                        className={cn(
+                          "w-10 h-10 mx-auto rounded-lg flex items-center justify-center transition-colors",
+                          isAdminActive
+                            ? "bg-muted-surface text-navy font-semibold"
+                            : "text-muted hover:bg-surface hover:text-text"
+                        )}
+                      >
+                        <Shield className="w-5 h-5" />
+                      </NavLink>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">Admin</TooltipContent>
+                  </Tooltip>
+                )}
               </>
             ) : (
               <>
@@ -224,6 +267,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
                   <HelpCircle className="w-4 h-4" />
                   <span>Help</span>
                 </button>
+                {isAdmin && (
+                  <NavLink
+                    to="/admin"
+                    className={cn(
+                      "flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors",
+                      isAdminActive
+                        ? "bg-muted-surface text-navy font-semibold"
+                        : "text-text hover:bg-background"
+                    )}
+                  >
+                    <Shield className="w-4 h-4" />
+                    <span>Admin</span>
+                  </NavLink>
+                )}
               </>
             )}
           </div>

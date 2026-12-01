@@ -5,8 +5,12 @@ from firebase_admin import auth
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, settings
+from app.core.database import get_db
+from app.models.user import User
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -79,3 +83,18 @@ def get_current_user(
     display_name = decoded.get("name") or decoded.get("displayName")
 
     return AuthenticatedUser(uid=uid, email=email, display_name=display_name)
+
+
+async def require_admin(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    stmt = select(User).where(User.firebase_uid == current_user.uid)
+    result = await db.execute(stmt)
+    user = result.scalar_one_or_none()
+    if user is None or not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Not Found",
+        )
+    return user

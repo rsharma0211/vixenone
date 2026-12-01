@@ -2,13 +2,16 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 import uuid
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.company import Company
 from app.models.evaluation import Document, Evaluation
 from app.repositories.company_repo import CompanyRepository
 from app.repositories.criteria_repo import CriteriaRepository
 from app.repositories.evaluation_repo import EvaluationRepository
+from app.repositories.user_repo import UserRepository
+from app.services.plan_service import check_company_plan
 from app.schemas.company import EvaluationLocationResponse
 from app.schemas.evaluation import (
     AnalysisJobResponse,
@@ -61,6 +64,55 @@ class EvaluationService:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Unknown location.",
             )
+
+    @staticmethod
+    async def _get_user_company(
+        session: AsyncSession,
+        user_id: uuid.UUID,
+    ) -> Company:
+        user = await UserRepository.get_by_id(session, user_id)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User not found",
+            )
+        return await CompanyRepository.get_or_create_for_user(session, user)
+
+    @staticmethod
+    async def create_evaluation(
+        session: AsyncSession,
+        user_id: uuid.UUID,
+        company_id: Optional[uuid.UUID],
+        title: str,
+        category: str,
+        vendor_names: Optional[List[str]] = None,
+        location_id: Optional[uuid.UUID] = None,
+    ) -> Evaluation:
+        if company_id is None:
+            resolved_company = await EvaluationService._get_user_company(session, user_id)
+            company_id = resolved_company.id
+        await EvaluationService.validate_company_location(session, company_id, location_id)
+
+        stmt = select(Company).where(Company.id == company_id).with_for_update()
+        company = (await session.execute(stmt)).scalar_one()
+
+        check_company_plan(company, "create")
+
+        eval_obj = await EvaluationRepository.create(
+            session,
+            user_id,
+            title=title,
+            category=category,
+            vendor_names=vendor_names,
+            location_id=location_id,
+            commit=False,
+        )
+        company.evaluations_used += 1
+        company.evaluations_total += 1
+        await session.commit()
+        created_eval = await EvaluationRepository.get_by_id(session, user_id, eval_obj.id)
+        assert created_eval is not None
+        return created_eval
 
     @staticmethod
     async def get_summary_list(
@@ -368,6 +420,9 @@ class EvaluationService:
                 detail=f"Evaluation {evaluation_id} not found",
             )
 
+        company = await EvaluationService._get_user_company(session, user_id)
+        check_company_plan(company, "extraction")
+
         if await EvaluationRepository.has_active_job(session, evaluation_id):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -447,6 +502,9 @@ class EvaluationService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Evaluation {evaluation_id} not found",
             )
+
+        company = await EvaluationService._get_user_company(session, user_id)
+        check_company_plan(company, "analysis")
 
         if await EvaluationRepository.has_active_job(session, evaluation_id):
             raise HTTPException(

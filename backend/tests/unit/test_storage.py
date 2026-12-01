@@ -27,8 +27,9 @@ class FakeBlob:
         self.name = name
         self.bucket = bucket
 
-    def upload_from_string(self, data: bytes):
+    def upload_from_string(self, data: bytes, content_type: str | None = None):
         self.bucket.objects[self.name] = data
+        self.bucket.content_types[self.name] = content_type
 
     def download_as_bytes(self) -> bytes:
         if self.name not in self.bucket.objects:
@@ -48,6 +49,7 @@ class FakeBucket:
     def __init__(self, name: str):
         self.name = name
         self.objects: dict[str, bytes] = {}
+        self.content_types: dict[str, str | None] = {}
 
     def blob(self, name: str) -> FakeBlob:
         return FakeBlob(name, self)
@@ -140,6 +142,20 @@ async def test_cloud_storage_missing_object_behavior():
 
     deleted = await storage.delete(filename)
     assert deleted is False
+
+
+@pytest.mark.asyncio
+async def test_cloud_storage_upload_bytes_with_content_type():
+    fake_client = FakeStorageClient()
+    storage = CloudStorageService(bucket_name="vixenone-ops-bucket", client=fake_client)
+    object_name = "ops-exports/export-leads/20261201T120000Z-abcd1234.csv"
+    payload = b"col1,col2\nval1,val2\n"
+
+    saved_path = await storage.upload_bytes(object_name, payload, "text/csv; charset=utf-8")
+    assert saved_path == object_name
+    bucket = fake_client.bucket("vixenone-ops-bucket")
+    assert bucket.objects[object_name] == payload
+    assert bucket.content_types[object_name] == "text/csv; charset=utf-8"
 
 
 def test_storage_factory_selection():

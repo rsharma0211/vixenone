@@ -6,8 +6,11 @@ import {
   ApiValidationError,
   LocationResponse,
 } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/AuthContext';
+import { extractPlanError, getNewEvaluationDisabledReason } from '@/lib/plan';
 import type { EvaluationDetailResponse } from '@/lib/types';
 import { AddLocationDialog } from '@/components/AddLocationDialog';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -57,6 +60,7 @@ export const NewEvaluationPage: React.FC<NewEvaluationPageProps> = ({
   const location = useLocation();
   const { id: routeEvalId } = useParams<{ id?: string }>();
   const [searchParams] = useSearchParams();
+  const { profile, refreshProfile } = useAuth();
 
   const [evaluationId, setEvaluationId] = useState<string | null>(null);
   const [title, setTitle] = useState<string>('');
@@ -253,9 +257,16 @@ export const NewEvaluationPage: React.FC<NewEvaluationPageProps> = ({
             location_id: selectedLocationId ? selectedLocationId : null,
           });
 
+      if (!evaluationId) {
+        await refreshProfile();
+      }
       navigate(`/evaluations/${detail.id}/documents`, { replace: true });
     } catch (err: unknown) {
-      if (err instanceof ApiValidationError) {
+      const planError = extractPlanError(err);
+      if (planError) {
+        setPageError(planError.message);
+        void refreshProfile();
+      } else if (err instanceof ApiValidationError) {
         setFieldErrors(err.fieldErrors);
         setPageError(err.message);
       } else if (err instanceof Error) {
@@ -290,7 +301,9 @@ export const NewEvaluationPage: React.FC<NewEvaluationPageProps> = ({
           className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg px-4 py-3 text-sm text-status-noncompliant-text flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{pageError}</span>
+          <span>
+            <SupportEmailText text={pageError} />
+          </span>
         </div>
       )}
 
@@ -398,13 +411,25 @@ export const NewEvaluationPage: React.FC<NewEvaluationPageProps> = ({
           )}
         </div>
 
-        <div className="pt-2 flex justify-end items-center gap-3 border-t border-border">
-          <Button type="button" variant="outline" onClick={() => navigate('/evaluations')}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={!canCreate} className="font-semibold">
-            {creating ? 'Creating...' : 'Create evaluation'}
-          </Button>
+        <div className="pt-2 flex flex-col items-end gap-1 border-t border-border">
+          <div className="flex justify-end items-center gap-3">
+            <Button type="button" variant="outline" onClick={() => navigate('/evaluations')}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!canCreate || Boolean(!evaluationId && getNewEvaluationDisabledReason(profile?.plan))}
+              className="font-semibold"
+            >
+              {creating ? 'Creating...' : 'Create evaluation'}
+            </Button>
+          </div>
+          {!evaluationId && getNewEvaluationDisabledReason(profile?.plan) && (
+            <p className="text-xs text-muted">
+              {getNewEvaluationDisabledReason(profile?.plan)}
+            </p>
+          )}
         </div>
       </form>
 

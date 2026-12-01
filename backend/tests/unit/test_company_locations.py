@@ -45,8 +45,8 @@ def test_migration_backfill_gives_every_existing_user_a_company():
             new_cid UUID;
         BEGIN
             FOR u IN SELECT id FROM users WHERE company_id IS NULL LOOP
-                INSERT INTO companies (id, name, created_at, updated_at)
-                VALUES (gen_random_uuid(), NULL, now(), now())
+                INSERT INTO companies (id, name, plan, created_at, updated_at)
+                VALUES (gen_random_uuid(), NULL, 'trial', now(), now())
                 RETURNING id INTO new_cid;
                 UPDATE users SET company_id = new_cid WHERE id = u.id;
             END LOOP;
@@ -343,7 +343,13 @@ def test_demo_seed_twice_company_locations_links_and_housekeeping_totals():
         async with async_session() as s:
             user = (await s.execute(select(User).where(User.email == DEMO_EMAIL))).scalars().first()
             if not user:
-                comp = Company(id=uuid.uuid4(), name=None)
+                from app.repositories.company_repo import CompanyRepository
+
+                comp = Company(
+                    id=uuid.uuid4(),
+                    name=None,
+                    **CompanyRepository.new_trial_company_values(),
+                )
                 s.add(comp)
                 await s.flush()
                 user = User(

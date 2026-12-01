@@ -99,7 +99,12 @@ async def test_seed_updates_existing_profile_with_older_firebase_id():
         old_firebase_id = "old-emulator-uid-0001"
         if existing_user is None:
             from app.models.company import Company
-            comp = Company(name="Existing Northbridge Corp")
+            from app.repositories.company_repo import CompanyRepository
+
+            comp = Company(
+                name="Existing Northbridge Corp",
+                **CompanyRepository.new_trial_company_values(),
+            )
             session.add(comp)
             await session.flush()
             existing_user = User(
@@ -181,7 +186,12 @@ async def test_seed_reconciliation_exact_rules():
 
         old_demo_uid = f"demo-older-evals-{uuid.uuid4().hex[:8]}"
         if existing_demo_user is None:
-            demo_comp = Company(name="Demo Comp")
+            from app.repositories.company_repo import CompanyRepository
+
+            demo_comp = Company(
+                name="Demo Comp",
+                **CompanyRepository.new_trial_company_values(),
+            )
             session.add(demo_comp)
             await session.flush()
             existing_demo_user = User(
@@ -213,8 +223,13 @@ async def test_seed_reconciliation_exact_rules():
             await session.flush()
 
         # Pre-seed another independent user (different email)
+        from app.repositories.company_repo import CompanyRepository
+
         other_uid = f"other-uid-{uuid.uuid4().hex[:8]}"
-        other_comp = Company(name="Other Corp")
+        other_comp = Company(
+            name="Other Corp",
+            **CompanyRepository.new_trial_company_values(),
+        )
         session.add(other_comp)
         await session.flush()
         other_user = User(
@@ -231,7 +246,10 @@ async def test_seed_reconciliation_exact_rules():
 
         # Pre-seed an empty duplicate demo user (same demo email, 0 evaluations)
         empty_dup_uid = f"empty-dup-{uuid.uuid4().hex[:8]}"
-        demo_comp2 = Company(name="Demo Comp 2 Duplicate")
+        demo_comp2 = Company(
+            name="Demo Comp 2 Duplicate",
+            **CompanyRepository.new_trial_company_values(),
+        )
         session.add(demo_comp2)
         await session.flush()
         empty_duplicate_user = User(

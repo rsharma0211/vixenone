@@ -319,6 +319,125 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trial-enquiries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Trial Enquiry */
+        post: operations["create_trial_enquiry_api_trial_enquiries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trial-enquiries/{lead_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim Trial Enquiry */
+        post: operations["claim_trial_enquiry_api_trial_enquiries__lead_id__claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Admin Accounts */
+        get: operations["get_admin_accounts_api_admin_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Admin Leads */
+        get: operations["get_admin_leads_api_admin_leads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts/{account_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Admin Account Plan */
+        post: operations["post_admin_account_plan_api_admin_accounts__account_id__plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Admin Accounts Csv */
+        get: operations["get_admin_accounts_csv_api_admin_accounts_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/leads.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Admin Leads Csv */
+        get: operations["get_admin_leads_csv_api_admin_leads_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -357,6 +476,173 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminAccountItem */
+        AdminAccountItem: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Company Name */
+            company_name?: string | null;
+            /** User Emails */
+            user_emails: string[];
+            /**
+             * Users
+             * @default []
+             */
+            users: components["schemas"]["AdminAccountUser"][];
+            /**
+             * Plan
+             * @enum {string}
+             */
+            plan: "trial" | "paid" | "internal" | "ended";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Trial Ends At */
+            trial_ends_at?: string | null;
+            /** Evaluations Used */
+            evaluations_used: number;
+            /** Evaluation Limit */
+            evaluation_limit?: number | null;
+            /** Evaluations Total */
+            evaluations_total: number;
+            /** Period Started At */
+            period_started_at?: string | null;
+            /** Plan Changed At */
+            plan_changed_at?: string | null;
+            /** Limit Resets At */
+            limit_resets_at?: string | null;
+            /** Linked Lead Reference */
+            linked_lead_reference?: string | null;
+            /** Linked Lead Company Name */
+            linked_lead_company_name?: string | null;
+        };
+        /** AdminAccountUser */
+        AdminAccountUser: {
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /** Is Admin */
+            is_admin: boolean;
+        };
+        /** AdminAccountsResponse */
+        AdminAccountsResponse: {
+            /** Accounts */
+            accounts: components["schemas"]["AdminAccountItem"][];
+        };
+        /** AdminLeadItem */
+        AdminLeadItem: {
+            /**
+             * Lead Id
+             * Format: uuid
+             */
+            lead_id: string;
+            /** Reference */
+            reference: string;
+            /** Full Name */
+            full_name: string;
+            /** Company Name */
+            company_name: string;
+            /** Email */
+            email: string;
+            /** Phone */
+            phone: string;
+            /** Designation */
+            designation: string;
+            /** Country */
+            country: string;
+            /** Evaluation Area */
+            evaluation_area: string;
+            /** Ip */
+            ip?: string | null;
+            /** Repeat Of Reference */
+            repeat_of_reference?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email Status */
+            email_status: string;
+            /** Last Funnel Stage */
+            last_funnel_stage?: string | null;
+            /** Linked Account Id */
+            linked_account_id?: string | null;
+            /** Linked Account Plan */
+            linked_account_plan?: ("trial" | "paid" | "internal" | "ended") | null;
+            /** Linked Account Evaluations Total */
+            linked_account_evaluations_total?: number | null;
+        };
+        /** AdminLeadsResponse */
+        AdminLeadsResponse: {
+            /** Leads */
+            leads: components["schemas"]["AdminLeadItem"][];
+        };
+        /** AdminPlanChangeRequest */
+        AdminPlanChangeRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "mark-paid" | "extend-trial" | "end-paid";
+            /** Limit */
+            limit?: number | null;
+            /** Days */
+            days?: number | null;
+            /** Apply */
+            apply: boolean;
+        };
+        /** AdminPlanChangeResponse */
+        AdminPlanChangeResponse: {
+            before: components["schemas"]["AdminPlanSnapshot"];
+            after: components["schemas"]["AdminPlanSnapshot"];
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "mark-paid" | "extend-trial" | "end-paid";
+            /** Event Type */
+            event_type: string;
+            /** Applied */
+            applied: boolean;
+        };
+        /** AdminPlanSnapshot */
+        AdminPlanSnapshot: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Company Name */
+            company_name?: string | null;
+            /**
+             * Plan
+             * @enum {string}
+             */
+            plan: "trial" | "paid" | "internal" | "ended";
+            /** Trial Ends At */
+            trial_ends_at?: string | null;
+            /** Evaluation Limit */
+            evaluation_limit?: number | null;
+            /** Evaluations Used */
+            evaluations_used: number;
+            /** Evaluations Total */
+            evaluations_total: number;
+            /** Period Started At */
+            period_started_at?: string | null;
+            /** Plan Changed At */
+            plan_changed_at?: string | null;
+        };
         /** AnalyseEvaluationRequest */
         AnalyseEvaluationRequest: {
             /**
@@ -1030,6 +1316,61 @@ export interface components {
          * @enum {string}
          */
         RequirementOrigin: "extracted" | "user";
+        /** TrialEnquiryCreate */
+        TrialEnquiryCreate: {
+            /** Full Name */
+            full_name: string;
+            /** Company Name */
+            company_name: string;
+            /** Email */
+            email: string;
+            /** Phone */
+            phone: string;
+            /** Designation */
+            designation: string;
+            /**
+             * Country
+             * @enum {string}
+             */
+            country: "india" | "uae" | "other";
+            /**
+             * Evaluation Area
+             * @enum {string}
+             */
+            evaluation_area: "housekeeping" | "maintenance" | "security" | "other_procurement";
+            /** Consent */
+            consent: boolean;
+            /** Website */
+            website?: string | null;
+        };
+        /** TrialEnquiryResponse */
+        TrialEnquiryResponse: {
+            /**
+             * Lead Id
+             * Format: uuid
+             */
+            lead_id: string;
+            /** Reference */
+            reference: string;
+        };
+        /** UserPlanResponse */
+        UserPlanResponse: {
+            /**
+             * Plan
+             * @enum {string}
+             */
+            plan: "trial" | "paid" | "internal" | "ended";
+            /** Trial Ends At */
+            trial_ends_at?: string | null;
+            /** Days Left */
+            days_left?: number | null;
+            /** Evaluations Used */
+            evaluations_used: number;
+            /** Evaluation Limit */
+            evaluation_limit?: number | null;
+            /** Limit Resets At */
+            limit_resets_at?: string | null;
+        };
         /** UserProfileResponse */
         UserProfileResponse: {
             /**
@@ -1042,6 +1383,12 @@ export interface components {
             /** Display Name */
             display_name: string;
             role: components["schemas"]["UserRole"];
+            /**
+             * Is Admin
+             * @default false
+             */
+            is_admin: boolean;
+            plan: components["schemas"]["UserPlanResponse"];
         };
         /** UserProfileUpdate */
         UserProfileUpdate: {
@@ -2016,6 +2363,183 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_trial_enquiry_api_trial_enquiries_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrialEnquiryCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialEnquiryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_trial_enquiry_api_trial_enquiries__lead_id__claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lead_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_accounts_api_admin_accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAccountsResponse"];
+                };
+            };
+        };
+    };
+    get_admin_leads_api_admin_leads_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminLeadsResponse"];
+                };
+            };
+        };
+    };
+    post_admin_account_plan_api_admin_accounts__account_id__plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPlanChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPlanChangeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_admin_accounts_csv_api_admin_accounts_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    get_admin_leads_csv_api_admin_leads_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

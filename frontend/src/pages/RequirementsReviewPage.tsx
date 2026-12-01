@@ -11,11 +11,14 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { apiClient, ApiHttpError, ApiValidationError } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/AuthContext';
+import { extractPlanError } from '@/lib/plan';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EvaluationTabHeader } from '@/components/EvaluationTabHeader';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import { useUnsavedChangesGuard } from '@/components/UnsavedChangesGuard';
 import { EVALUATION_CHANGED_EVENT } from '@/lib/events';
 import {
@@ -121,6 +124,7 @@ function mapItemToEditableRow(item: RequirementItem, idx: number): EditableRequi
 export const RequirementsReviewPage: React.FC = () => {
   const { id: evaluationId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { refreshProfile } = useAuth();
   const outletContext = useOutletContext<EvaluationLayoutContext | undefined>();
   const evaluation = outletContext?.evaluationDetail ?? null;
 
@@ -482,7 +486,11 @@ export const RequirementsReviewPage: React.FC = () => {
         navigate(`/evaluations/${evaluationId}/comparison`);
       }
     } catch (err: unknown) {
-      if (err instanceof ApiValidationError) {
+      const planError = extractPlanError(err);
+      if (planError) {
+        setAnalyseError(planError.message);
+        void refreshProfile();
+      } else if (err instanceof ApiValidationError) {
         setAnalyseError(err.message);
       } else if (err instanceof ApiHttpError) {
         const lower = err.message.toLowerCase();
@@ -665,7 +673,9 @@ export const RequirementsReviewPage: React.FC = () => {
             className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg px-4 py-3 text-sm text-status-noncompliant-text flex items-center gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{analyseError}</span>
+            <span>
+              <SupportEmailText text={analyseError} />
+            </span>
           </div>
         )}
 

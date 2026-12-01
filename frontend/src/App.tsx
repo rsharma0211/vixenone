@@ -1,10 +1,13 @@
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
 import { AuthProvider } from '@/lib/auth/AuthContext';
 import { RequireAuth } from '@/components/auth/RequireAuth';
+import { RequireAdmin } from '@/components/auth/RequireAdmin';
 import { AppShell } from '@/components/layout/AppShell';
 import { EvaluationLayout } from '@/components/layout/EvaluationLayout';
 import { LandingPage } from '@/pages/LandingPage';
+import { PrivacyPage } from '@/pages/PrivacyPage';
 import { AuthPage } from '@/pages/AuthPage';
+import { FreeTrialPage } from '@/pages/FreeTrialPage';
 import { DevComponentsPage } from '@/pages/DevComponentsPage';
 import { EvaluationsListPage } from '@/pages/EvaluationsListPage';
 import { NewEvaluationPage } from '@/pages/NewEvaluationPage';
@@ -14,6 +17,7 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { RequirementsReviewPage } from '@/pages/RequirementsReviewPage';
 import { ComparisonPage } from '@/pages/ComparisonPage';
 import { RecommendationPage } from '@/pages/RecommendationPage';
+import { AdminPage } from '@/pages/AdminPage';
 
 const router = createBrowserRouter([
   {
@@ -21,12 +25,20 @@ const router = createBrowserRouter([
     element: <LandingPage />,
   },
   {
+    path: '/privacy',
+    element: <PrivacyPage />,
+  },
+  {
     path: '/sign-in',
     element: <AuthPage />,
   },
   {
+    path: '/free-trial',
+    element: <FreeTrialPage />,
+  },
+  {
     path: '/sign-up',
-    element: <AuthPage />,
+    element: <Navigate to="/free-trial" replace />,
   },
   {
     element: (
@@ -50,6 +62,14 @@ const router = createBrowserRouter([
       {
         path: '/profile',
         element: <ProfilePage />,
+      },
+      {
+        path: '/admin',
+        element: (
+          <RequireAdmin>
+            <AdminPage />
+          </RequireAdmin>
+        ),
       },
       {
         path: '/dev/components',

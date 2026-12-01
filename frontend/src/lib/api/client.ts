@@ -14,6 +14,10 @@ import type {
   EvaluationResultsResponse,
   ChatTurnRequest,
   ChatTurnResponse,
+  AdminAccountsResponse,
+  AdminLeadsResponse,
+  AdminPlanChangeRequest,
+  AdminPlanChangeResponse,
   Schemas,
 } from '@/lib/types';
 
@@ -32,12 +36,49 @@ const BASE_URL = (
   import.meta.env.PROD ? '' : (import.meta.env.VITE_API_BASE_URL || '')
 ).replace(/\/$/, '');
 
+export type PlanType = 'trial' | 'paid' | 'internal' | 'ended';
+
+export interface UserPlan {
+  plan: PlanType;
+  trial_ends_at?: string | null;
+  days_left?: number | null;
+  evaluations_used: number;
+  evaluation_limit?: number | null;
+  limit_resets_at?: string | null;
+}
+
 export interface UserProfile {
   id?: string;
   uid?: string;
   email: string;
   display_name: string;
   role?: UserRole;
+  is_admin?: boolean;
+  plan?: UserPlan;
+}
+
+export type TrialCountry = 'india' | 'uae' | 'other';
+export type TrialEvaluationArea =
+  | 'housekeeping'
+  | 'maintenance'
+  | 'security'
+  | 'other_procurement';
+
+export interface TrialEnquiryPayload {
+  full_name: string;
+  company_name: string;
+  email: string;
+  phone: string;
+  designation: string;
+  country: TrialCountry;
+  evaluation_area: TrialEvaluationArea;
+  consent: boolean;
+  website: string;
+}
+
+export interface TrialEnquiryResponse {
+  lead_id: string;
+  reference: string;
 }
 
 export interface UserProfileUpdatePayload {
@@ -47,11 +88,20 @@ export interface UserProfileUpdatePayload {
 
 export class ApiHttpError extends Error {
   public status: number;
+  public code?: string;
+  public detail?: unknown;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    detail?: unknown
+  ) {
     super(message);
     this.name = 'ApiHttpError';
     this.status = status;
+    this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -162,12 +212,22 @@ class ApiClient {
       }
 
       const errorObj = errorBody as { detail?: unknown } | null;
-      const detailMsg = errorObj?.detail
-        ? (typeof errorObj.detail === 'string'
-            ? errorObj.detail
-            : JSON.stringify(errorObj.detail))
-        : `${response.status} ${response.statusText}`;
-      throw new ApiHttpError(detailMsg, response.status);
+      const rawDetail = errorObj?.detail;
+      let detailCode: string | undefined;
+      let detailMsg: string;
+      if (rawDetail && typeof rawDetail === 'object' && !Array.isArray(rawDetail)) {
+        const obj = rawDetail as Record<string, unknown>;
+        detailCode = typeof obj.code === 'string' ? obj.code : undefined;
+        detailMsg =
+          typeof obj.message === 'string'
+            ? obj.message
+            : JSON.stringify(rawDetail);
+      } else if (typeof rawDetail === 'string') {
+        detailMsg = rawDetail;
+      } else {
+        detailMsg = `${response.status} ${response.statusText}`;
+      }
+      throw new ApiHttpError(detailMsg, response.status, detailCode, rawDetail);
     }
 
     return response.json();
@@ -586,6 +646,171 @@ class ApiClient {
     });
     return this.handleResponse<ChatTurnResponse>(response);
   }
+
+  // --- Trial Enquiries ---
+  async createTrialEnquiry(
+    payload: TrialEnquiryPayload
+  ): Promise<TrialEnquiryResponse> {
+    const response = await fetch(`${BASE_URL}/api/trial-enquiries`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    return this.handleResponse<TrialEnquiryResponse>(response);
+  }
+
+  async claimTrialEnquiry(leadId: string): Promise<void> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(
+      `${BASE_URL}/api/trial-enquiries/${encodeURIComponent(leadId)}/claim`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+      }
+    );
+    if (response.status === 204) {
+      return;
+    }
+    await this.handleResponse<void>(response);
+    throw new ApiHttpError(
+      `Unexpected claim response status (${response.status}).`,
+      response.status
+    );
+  }
+
+  // --- Admin ---
+  async getAdminAccounts(): Promise<AdminAccountsResponse> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(`${BASE_URL}/api/admin/accounts`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+    });
+    return this.handleResponse<AdminAccountsResponse>(response);
+  }
+
+  async getAdminLeads(): Promise<AdminLeadsResponse> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(`${BASE_URL}/api/admin/leads`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        ...headers,
+      },
+    });
+    return this.handleResponse<AdminLeadsResponse>(response);
+  }
+
+  async changeAdminAccountPlan(
+    accountId: string,
+    payload: AdminPlanChangeRequest
+  ): Promise<AdminPlanChangeResponse> {
+    const headers = await this.getAuthHeader();
+    const body = buildPlanChangeBody(payload);
+    const response = await fetch(
+      `${BASE_URL}/api/admin/accounts/${encodeURIComponent(accountId)}/plan`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      }
+    );
+    return this.handleResponse<AdminPlanChangeResponse>(response);
+  }
+
+  async downloadAdminAccountsCsv(): Promise<{ blob: Blob; filename: string }> {
+    return this.downloadCsv('/api/admin/accounts.csv', 'accounts');
+  }
+
+  async downloadAdminLeadsCsv(): Promise<{ blob: Blob; filename: string }> {
+    return this.downloadCsv('/api/admin/leads.csv', 'leads');
+  }
+
+  private async downloadCsv(
+    path: string,
+    resource: 'accounts' | 'leads'
+  ): Promise<{ blob: Blob; filename: string }> {
+    const headers = await this.getAuthHeader();
+    const response = await fetch(`${BASE_URL}${path}`, {
+      method: 'GET',
+      headers: {
+        ...headers,
+      },
+    });
+    if (!response.ok) {
+      await this.handleResponse<never>(response);
+    }
+    const blob = await response.blob();
+    const fallbackFilename = buildAdminCsvFallbackFilename(resource);
+    const filename = parseContentDispositionFilename(
+      response.headers.get('Content-Disposition'),
+      fallbackFilename
+    );
+    return { blob, filename };
+  }
+}
+
+function buildPlanChangeBody(
+  payload: AdminPlanChangeRequest
+): Record<string, unknown> {
+  if (payload.action === 'mark-paid') {
+    return {
+      action: 'mark-paid',
+      limit: payload.limit,
+      apply: payload.apply,
+    };
+  }
+  if (payload.action === 'extend-trial') {
+    return {
+      action: 'extend-trial',
+      days: payload.days,
+      apply: payload.apply,
+    };
+  }
+  return {
+    action: 'end-paid',
+    apply: payload.apply,
+  };
+}
+
+function buildAdminCsvFallbackFilename(
+  resource: 'accounts' | 'leads',
+  now: Date = new Date()
+): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const timestamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+  return `vixenone-${resource}-${timestamp}.csv`;
+}
+
+function parseContentDispositionFilename(
+  header: string | null,
+  fallback: string
+): string {
+  if (!header) return fallback;
+  const utf8Match = header.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(
+        utf8Match[1].trim().replace(/^["']|["']$/g, '')
+      );
+      if (decoded) return decoded;
+    } catch {
+      // Fall through to standard filename match
+    }
+  }
+  const match = header.match(/filename\s*=\s*"([^"]+)"|filename\s*=\s*([^;\s]+)/i);
+  const raw = match?.[1] ?? match?.[2];
+  return raw && raw.trim() ? raw.trim() : fallback;
 }
 
 export const apiClient = new ApiClient();

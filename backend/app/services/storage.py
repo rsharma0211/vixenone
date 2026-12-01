@@ -93,6 +93,13 @@ class CloudStorageService(StorageService):
         blob.upload_from_string(content)
         return clean_path
 
+    def _sync_upload_bytes(self, path: str, content: bytes, content_type: str) -> str:
+        clean_path = self._clean_path(path)
+        blob = self.bucket.blob(clean_path)
+        # Objects stay private (default GCS behavior; do not call make_public)
+        blob.upload_from_string(content, content_type=content_type)
+        return clean_path
+
     def _sync_read(self, path: str) -> bytes:
         clean_path = self._clean_path(path)
         blob = self.bucket.blob(clean_path)
@@ -126,6 +133,9 @@ class CloudStorageService(StorageService):
 
     async def save(self, path: str, content: bytes) -> str:
         return await asyncio.to_thread(self._sync_save, path, content)
+
+    async def upload_bytes(self, path: str, content: bytes, content_type: str) -> str:
+        return await asyncio.to_thread(self._sync_upload_bytes, path, content, content_type)
 
     async def read(self, path: str) -> bytes:
         return await asyncio.to_thread(self._sync_read, path)

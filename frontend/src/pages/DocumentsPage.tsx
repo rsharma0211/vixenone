@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import { apiClient, ApiHttpError, ApiValidationError } from '@/lib/api/client';
+import { useAuth } from '@/lib/auth/AuthContext';
+import { extractPlanError } from '@/lib/plan';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DocumentSlot, DocumentSlotError } from '@/components/DocumentSlot';
 import { RerunExtractionDialog } from '@/components/RerunExtractionDialog';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import type { EvaluationLayoutContext } from '@/components/layout/EvaluationLayout';
 import { isJobActive } from '@/lib/evaluationRouting';
 import { EVALUATION_CHANGED_EVENT } from '@/lib/events';
@@ -44,6 +47,7 @@ function precheckFile(file: File): string | null {
 export const DocumentsPage: React.FC = () => {
   const { id: evaluationId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { refreshProfile } = useAuth();
   const routerLocation = useLocation();
   const refreshLayout = useOutletContext<EvaluationLayoutContext | undefined>()?.refresh;
 
@@ -407,7 +411,11 @@ export const DocumentsPage: React.FC = () => {
         }
       }
     } catch (err: unknown) {
-      if (err instanceof ApiValidationError) {
+      const planError = extractPlanError(err);
+      if (planError) {
+        setExtractError(planError.message);
+        void refreshProfile();
+      } else if (err instanceof ApiValidationError) {
         // Show the api message as-is
         setExtractError(err.message);
       } else if (err instanceof ApiHttpError && err.status === 409) {
@@ -495,7 +503,9 @@ export const DocumentsPage: React.FC = () => {
       {pageError && (
         <div role="alert" className={ERROR_BANNER_CLASS}>
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{pageError}</span>
+          <span>
+            <SupportEmailText text={pageError} />
+          </span>
         </div>
       )}
 
@@ -537,7 +547,9 @@ export const DocumentsPage: React.FC = () => {
       {extractError && (
         <div role="alert" className={ERROR_BANNER_CLASS}>
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{extractError}</span>
+          <span>
+            <SupportEmailText text={extractError} />
+          </span>
         </div>
       )}
 

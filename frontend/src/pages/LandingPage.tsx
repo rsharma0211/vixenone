@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { ROLE_LABELS } from '@/lib/auth/roles';
+import { TRIAL_COPY } from '@/lib/trialConfig';
 import { Button } from '@/components/ui/button';
 import {
   Accordion,
@@ -318,7 +319,7 @@ export const LandingPage: React.FC = () => {
             })}
           </nav>
 
-          {/* Right side CTA: Sign in & Sign up OR Open app */}
+          {/* Right side CTA: Sign in & Free trial OR Open app */}
           <div className="flex items-center gap-3">
             {user ? (
               <Button
@@ -339,9 +340,9 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => navigate('/sign-up')}
+                  onClick={() => navigate('/free-trial')}
                 >
-                  Sign up
+                  {TRIAL_COPY.requestTrialCta}
                 </Button>
               </>
             )}
@@ -367,6 +368,12 @@ export const LandingPage: React.FC = () => {
                 </h1>
               </Reveal>
 
+              <Reveal delay={90} reducedMotion={prefersReducedMotion}>
+                <p className="text-base font-medium text-text">
+                  {TRIAL_COPY.heroLine}
+                </p>
+              </Reveal>
+
               <Reveal delay={120} reducedMotion={prefersReducedMotion}>
                 <p className="text-lg text-muted leading-relaxed max-w-xl">
                   Upload your requirements and 2–3 proposals. VixenOne shows what each vendor committed to, what's missing, what it really costs, and what to ask next.
@@ -378,9 +385,9 @@ export const LandingPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="lg"
-                    onClick={() => navigate('/sign-up')}
+                    onClick={() => navigate('/free-trial')}
                   >
-                    Sign up
+                    {TRIAL_COPY.requestTrialCta}
                   </Button>
                   <Button
                     variant="secondary"
@@ -794,7 +801,7 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   className="w-full"
-                  onClick={() => navigate('/sign-up')}
+                  onClick={() => navigate('/free-trial')}
                 >
                   Get started
                 </Button>
@@ -811,7 +818,7 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   className="w-full"
-                  onClick={() => navigate('/sign-up')}
+                  onClick={() => navigate('/free-trial')}
                 >
                   Get started
                 </Button>

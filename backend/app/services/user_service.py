@@ -2,8 +2,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthenticatedUser
 from app.models.user import User
+from app.repositories.company_repo import CompanyRepository
 from app.repositories.user_repo import UserRepository
-from app.schemas.user import UserProfileUpdate, UserRole
+from app.schemas.user import UserProfileResponse, UserProfileUpdate, UserRole
+from app.services.plan_service import build_user_plan_response
 
 
 class UserService:
@@ -51,3 +53,17 @@ class UserService:
             if updated_user is not None:
                 return updated_user
         return user
+
+    @classmethod
+    async def get_profile_response(
+        cls, session: AsyncSession, user: User
+    ) -> UserProfileResponse:
+        company = await CompanyRepository.get_or_create_for_user(session, user)
+        return UserProfileResponse(
+            id=user.id,
+            email=user.email,
+            display_name=user.display_name,
+            role=user.role,
+            is_admin=user.is_admin,
+            plan=build_user_plan_response(company),
+        )

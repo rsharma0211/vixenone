@@ -59,3 +59,15 @@ export type ChatAction =
   | (string & {});
 export type ChatCollectedDetails = Schemas['ChatCollectedDetails'];
 export type ChatDocumentSlot = Schemas['ChatDocumentSlot'];
+
+// Admin
+export type AdminAccountUser = Schemas['AdminAccountUser'];
+export type AdminAccountItem = Schemas['AdminAccountItem'];
+export type AdminAccountsResponse = Schemas['AdminAccountsResponse'];
+export type AdminLeadItem = Schemas['AdminLeadItem'];
+export type AdminLeadsResponse = Schemas['AdminLeadsResponse'];
+export type AdminPlanSnapshot = Schemas['AdminPlanSnapshot'];
+export type AdminPlanChangeRequest = Schemas['AdminPlanChangeRequest'];
+export type AdminPlanChangeResponse = Schemas['AdminPlanChangeResponse'];
+export type AdminPlanAction = AdminPlanChangeRequest['action'];
+export type AdminPlanType = AdminAccountItem['plan'];

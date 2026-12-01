@@ -1,6 +1,7 @@
 from app.models.company import Company, Location
 from app.models.user import User
 from app.models.criteria import EvaluationCriterion
+from app.models.trial import FunnelEvent, TrialLead
 from app.models.evaluation import (
     Evaluation,
     Vendor,
@@ -29,4 +30,6 @@ __all__ = [
     "CriterionScore",
     "CostBreakdown",
     "Clarification",
+    "TrialLead",
+    "FunnelEvent",
 ]

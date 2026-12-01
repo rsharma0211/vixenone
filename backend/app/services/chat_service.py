@@ -24,6 +24,15 @@ from app.schemas.chat import (
 from app.schemas.evaluation import EvaluationResultsResponse
 from app.services.evaluation_service import EvaluationService
 from app.services.job_launcher import JobLauncher
+from app.services.plan_service import PlanBlockedError
+
+
+def _format_http_error(exc: HTTPException, prefix: str) -> str:
+    if isinstance(exc, PlanBlockedError):
+        return exc.message
+    if isinstance(exc.detail, dict) and "message" in exc.detail:
+        return str(exc.detail["message"])
+    return f"{prefix}: {exc.detail}"
 
 logger = logging.getLogger(__name__)
 
@@ -183,35 +192,51 @@ class ChatService:
         if latest_job and latest_job.status == "failed":
             if request.action == ChatAction.TRY_AGAIN:
                 if latest_job.kind == "extract_requirements":
-                    job = await EvaluationService.start_extraction(
-                        session=session,
-                        user_id=user_id,
-                        evaluation_id=eval_obj.id,
-                        confirm_replace=True,
-                        launcher=launcher,
-                    )
-                    return ChatTurnResponse(
-                        reply="Restarting requirement extraction...",
-                        state="extracting",
-                        evaluation_id=eval_obj.id,
-                        job=ChatJobInfo(id=job.id, status=job.status, step_label=job.step_label),
-                        links=links,
-                    )
+                    try:
+                        job = await EvaluationService.start_extraction(
+                            session=session,
+                            user_id=user_id,
+                            evaluation_id=eval_obj.id,
+                            confirm_replace=True,
+                            launcher=launcher,
+                        )
+                        return ChatTurnResponse(
+                            reply="Restarting requirement extraction...",
+                            state="extracting",
+                            evaluation_id=eval_obj.id,
+                            job=ChatJobInfo(id=job.id, status=job.status, step_label=job.step_label),
+                            links=links,
+                        )
+                    except HTTPException as exc:
+                        return ChatTurnResponse(
+                            reply=_format_http_error(exc, "Cannot start extraction"),
+                            state="failed",
+                            evaluation_id=eval_obj.id,
+                            links=links,
+                        )
                 else:
-                    job = await EvaluationService.start_analysis(
-                        session=session,
-                        user_id=user_id,
-                        evaluation_id=eval_obj.id,
-                        confirm_rerun=True,
-                        launcher=launcher,
-                    )
-                    return ChatTurnResponse(
-                        reply="Restarting analysis...",
-                        state="analysing",
-                        evaluation_id=eval_obj.id,
-                        job=ChatJobInfo(id=job.id, status=job.status, step_label=job.step_label),
-                        links=links,
-                    )
+                    try:
+                        job = await EvaluationService.start_analysis(
+                            session=session,
+                            user_id=user_id,
+                            evaluation_id=eval_obj.id,
+                            confirm_rerun=True,
+                            launcher=launcher,
+                        )
+                        return ChatTurnResponse(
+                            reply="Restarting analysis...",
+                            state="analysing",
+                            evaluation_id=eval_obj.id,
+                            job=ChatJobInfo(id=job.id, status=job.status, step_label=job.step_label),
+                            links=links,
+                        )
+                    except HTTPException as exc:
+                        return ChatTurnResponse(
+                            reply=_format_http_error(exc, "Cannot start analysis"),
+                            state="failed",
+                            evaluation_id=eval_obj.id,
+                            links=links,
+                        )
 
             if request.message and request.message.strip():
                 return ChatTurnResponse(
@@ -284,7 +309,7 @@ class ChatService:
                     )
                 except HTTPException as exc:
                     return ChatTurnResponse(
-                        reply=f"Cannot start analysis: {exc.detail}",
+                        reply=_format_http_error(exc, "Cannot start analysis"),
                         state="analysed",
                         evaluation_id=eval_obj.id,
                         links=links,
@@ -330,7 +355,7 @@ class ChatService:
                     )
                 except HTTPException as exc:
                     return ChatTurnResponse(
-                        reply=f"Cannot re-run analysis: {exc.detail}",
+                        reply=_format_http_error(exc, "Cannot re-run analysis"),
                         state="stale",
                         evaluation_id=eval_obj.id,
                         links=links,
@@ -400,7 +425,7 @@ class ChatService:
                     )
                 except HTTPException as exc:
                     return ChatTurnResponse(
-                        reply=f"Cannot start analysis: {exc.detail}",
+                        reply=_format_http_error(exc, "Cannot start analysis"),
                         state="requirements_review",
                         evaluation_id=eval_obj.id,
                         expect=ChatExpect(kind="choice", options=review_options),
@@ -507,7 +532,7 @@ class ChatService:
                 )
             except HTTPException as exc:
                 return ChatTurnResponse(
-                    reply=f"Cannot start extraction: {exc.detail}",
+                    reply=_format_http_error(exc, "Cannot start extraction"),
                     state="draft",
                     evaluation_id=eval_obj.id,
                     links=links,
@@ -562,14 +587,22 @@ class ChatService:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Cannot create evaluation without complete details",
                 )
-            eval_obj = await EvaluationRepository.create(
-                session=session,
-                user_id=user_id,
-                title=collected.title.strip(),
-                category=collected.category.strip(),
-                vendor_names=collected.vendor_names,
-                location_id=None,
-            )
+            try:
+                eval_obj = await EvaluationService.create_evaluation(
+                    session=session,
+                    user_id=user_id,
+                    company_id=company_id,
+                    title=collected.title.strip(),
+                    category=collected.category.strip(),
+                    vendor_names=collected.vendor_names,
+                    location_id=None,
+                )
+            except PlanBlockedError as exc:
+                return ChatTurnResponse(
+                    reply=exc.message,
+                    state="collecting_details",
+                    collected=collected,
+                )
             links = ChatService._get_links(eval_obj.id)
             vendors = sorted(eval_obj.vendors or [], key=lambda v: v.position)
             slots: List[ChatDocumentSlot] = [
