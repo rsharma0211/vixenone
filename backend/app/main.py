@@ -11,6 +11,7 @@ from app.api.chat import router as chat_router
 from app.api.company import router as company_router
 from app.api.criteria import router as criteria_router
 from app.api.evaluations import router as evaluations_router
+from app.api.trial_enquiries import router as trial_enquiries_router
 from app.api.users import router as users_router
 from app.core.auth import init_firebase
 from app.core.config import settings
@@ -62,6 +63,7 @@ app.include_router(company_router)
 app.include_router(criteria_router)
 app.include_router(evaluations_router)
 app.include_router(chat_router)
+app.include_router(trial_enquiries_router)
 
 
 @app.get("/health")

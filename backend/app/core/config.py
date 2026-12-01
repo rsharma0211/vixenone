@@ -28,6 +28,23 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "/app/uploads"
     DATASET_DIR: str = "/app/dataset"
 
+    # Trial & Lead Notifications (SMTP)
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: Optional[str] = None
+    SMTP_PASSWORD: Optional[SecretStr] = None
+    SMTP_FROM: Optional[str] = None
+    LEAD_NOTIFY_TO: Optional[str] = None
+    TRIAL_CONSENT_VERSION: str = "2026-12-01"
+    TRIAL_ENQUIRY_RATE_LIMIT: int = 5
+    TRIAL_ENQUIRY_RATE_WINDOW_SECONDS: int = 600
+    TRIAL_ENQUIRY_DUPLICATE_HOURS: int = 24
+    TRIAL_ENQUIRY_IP_HINT_DAYS: int = 30
+
+    @property
+    def is_smtp_configured(self) -> bool:
+        return bool(self.SMTP_HOST and self.SMTP_FROM and self.LEAD_NOTIFY_TO)
+
     @property
     def dataset_path(self) -> Path:
         configured = Path(self.DATASET_DIR)
@@ -61,15 +78,23 @@ class Settings(BaseSettings):
         s = str(v).strip()
         return s if s else None
 
-    @field_validator("GEMINI_API_KEY", mode="before")
+    @field_validator("GEMINI_API_KEY", "SMTP_PASSWORD", mode="before")
     @classmethod
-    def assemble_gemini_api_key(cls, v: Any) -> Optional[SecretStr]:
+    def assemble_secret_str(cls, v: Any) -> Optional[SecretStr]:
         if v is None:
             return None
         if isinstance(v, SecretStr):
             return v
         s = str(v).strip()
         return SecretStr(s) if s else None
+
+    @field_validator("SMTP_HOST", "SMTP_USERNAME", "SMTP_FROM", "LEAD_NOTIFY_TO", mode="before")
+    @classmethod
+    def assemble_optional_str(cls, v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        s = str(v).strip()
+        return s if s else None
 
     model_config = SettingsConfigDict(
         env_file=".env",
