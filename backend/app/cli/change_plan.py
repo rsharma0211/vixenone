@@ -183,14 +183,6 @@ def run_change_plan(argv: Optional[Sequence[str]] = None) -> int:
 
     report_lines = _format_report_lines(result)
     if args.to_bucket:
-        report_text = "\n".join(report_lines) + "\n"
-        try:
-            written = asyncio.run(
-                write_ops_text_to_bucket("change-plan", report_text, extension="txt")
-            )
-        except BucketOutputError as exc:
-            print(str(exc), file=sys.stderr)
-            return 2
         mode_label = "applied" if result.applied else "dry run"
         print(
             f"account_id={result.before.account_id} "
@@ -198,6 +190,24 @@ def run_change_plan(argv: Optional[Sequence[str]] = None) -> int:
             f"mode={mode_label} "
             f"event={result.event_type}"
         )
+        report_text = "\n".join(report_lines) + "\n"
+        try:
+            written = asyncio.run(
+                write_ops_text_to_bucket("change-plan", report_text, extension="txt")
+            )
+        except Exception as exc:
+            exc_name = type(exc).__name__
+            if result.applied:
+                print(
+                    f"Report upload failed ({exc_name}). The change is applied. Do not run it again.",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"Report upload failed ({exc_name}). Dry run, nothing changed.",
+                    file=sys.stderr,
+                )
+            return 3
         print(f"Report written to gs://{written.bucket_name}/{written.object_name}")
         return 0
 

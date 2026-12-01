@@ -47,11 +47,18 @@ async def export_leads(*, to_bucket: bool = False) -> int:
     if to_bucket:
         buf = io.StringIO()
         write_csv(buf, LEADS_CSV_HEADERS, rows)
-        written = await write_ops_text_to_bucket(
-            "export-leads",
-            buf.getvalue(),
-            extension="csv",
-        )
+        try:
+            written = await write_ops_text_to_bucket(
+                "export-leads",
+                buf.getvalue(),
+                extension="csv",
+            )
+        except BucketOutputError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        except Exception as exc:
+            print(f"Bucket upload failed ({type(exc).__name__}).", file=sys.stderr)
+            return 2
         print(f"Wrote {len(rows)} rows to gs://{written.bucket_name}/{written.object_name}")
         return 0
 

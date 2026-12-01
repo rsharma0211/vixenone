@@ -56,6 +56,41 @@ def _patch_fake_cloud_storage(monkeypatch, bucket_name: str = "ops-private-bucke
     return fake_client.bucket(bucket_name)
 
 
+class _FailingBlob:
+    def __init__(self, exc: Exception):
+        self._exc = exc
+
+    def upload_from_string(self, data: bytes, content_type: str | None = None) -> None:
+        raise self._exc
+
+
+class _FailingBucket:
+    def __init__(self, name: str, exc: Exception):
+        self.name = name
+        self._exc = exc
+
+    def blob(self, name: str) -> _FailingBlob:
+        return _FailingBlob(self._exc)
+
+
+class _FailingStorageClient:
+    def __init__(self, exc: Exception) -> None:
+        self._exc = exc
+
+    def bucket(self, name: str) -> _FailingBucket:
+        return _FailingBucket(name, self._exc)
+
+
+def _patch_failing_cloud_storage(
+    monkeypatch,
+    exc: Exception,
+    bucket_name: str = "ops-private-bucket",
+) -> None:
+    fake_client = _FailingStorageClient(exc)
+    storage = CloudStorageService(bucket_name=bucket_name, client=fake_client)
+    monkeypatch.setattr(ops_output, "get_storage", lambda: storage)
+
+
 def test_ops_output_helper_formats_and_content_types(monkeypatch):
     fixed_now = datetime(2026, 12, 1, 10, 20, 30, tzinfo=timezone.utc)
     monkeypatch.setattr(clock, "get_utc_now", lambda: fixed_now)
@@ -362,3 +397,221 @@ def test_change_plan_to_bucket_refusal_hides_email_and_company(monkeypatch, caps
     assert out3.startswith("Refused:")
     assert internal_email not in out3
     assert internal_name not in out3
+
+
+def test_change_plan_apply_to_bucket_upload_failure(monkeypatch, capsys):
+    email = f"apply-fail-{uuid.uuid4().hex}@example.com"
+    company_name = "Apply Fail Facilities Pvt Ltd"
+
+    async def _seed() -> uuid.UUID:
+        async with async_session() as s:
+            comp = Company(
+                id=uuid.uuid4(),
+                name=company_name,
+                plan="trial",
+                evaluation_limit=5,
+                evaluations_used=0,
+                evaluations_total=0,
+            )
+            s.add(comp)
+            await s.flush()
+            s.add(
+                User(
+                    id=uuid.uuid4(),
+                    company_id=comp.id,
+                    firebase_uid=f"uid-{uuid.uuid4().hex}",
+                    email=email,
+                    display_name="Apply Fail User",
+                    role=UserRole.FACILITIES_MANAGER,
+                )
+            )
+            await s.commit()
+            return comp.id
+
+    comp_id = asyncio.run(_seed())
+    _patch_failing_cloud_storage(
+        monkeypatch,
+        RuntimeError(f"gcs timeout for {email} {company_name}"),
+        bucket_name="vixenone-private",
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        change_plan_main(
+            [
+                "--account-id",
+                str(comp_id),
+                "--action",
+                "mark-paid",
+                "--limit",
+                "30",
+                "--apply",
+                "--to-bucket",
+            ]
+        )
+    assert exc.value.code == 3
+    captured = capsys.readouterr()
+    assert str(comp_id) in captured.out
+    assert "mark-paid" in captured.out
+    assert "applied" in captured.out
+    assert "converted_to_paid" in captured.out
+    assert "Report written to" not in captured.out
+    assert (
+        captured.err.strip()
+        == "Report upload failed (RuntimeError). The change is applied. Do not run it again."
+    )
+    assert email not in captured.out
+    assert email not in captured.err
+    assert company_name not in captured.out
+    assert company_name not in captured.err
+    assert "Traceback" not in captured.out
+    assert "Traceback" not in captured.err
+
+    async def _fetch_company() -> Company | None:
+        async with async_session() as s:
+            return await s.get(Company, comp_id)
+
+    saved = asyncio.run(_fetch_company())
+    assert saved is not None
+    assert saved.plan == "paid"
+    assert saved.evaluation_limit == 30
+
+
+def test_change_plan_dry_run_to_bucket_upload_failure(monkeypatch, capsys):
+    email = f"dry-fail-{uuid.uuid4().hex}@example.com"
+    company_name = "Dry Run Fail Services Pvt Ltd"
+
+    async def _seed() -> uuid.UUID:
+        async with async_session() as s:
+            comp = Company(
+                id=uuid.uuid4(),
+                name=company_name,
+                plan="trial",
+                evaluation_limit=5,
+                evaluations_used=0,
+                evaluations_total=0,
+            )
+            s.add(comp)
+            await s.flush()
+            s.add(
+                User(
+                    id=uuid.uuid4(),
+                    company_id=comp.id,
+                    firebase_uid=f"uid-{uuid.uuid4().hex}",
+                    email=email,
+                    display_name="Dry Fail User",
+                    role=UserRole.FACILITIES_MANAGER,
+                )
+            )
+            await s.commit()
+            return comp.id
+
+    comp_id = asyncio.run(_seed())
+    _patch_failing_cloud_storage(
+        monkeypatch,
+        OSError(f"network down for {email}"),
+        bucket_name="vixenone-private",
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        change_plan_main(
+            [
+                "--account-id",
+                str(comp_id),
+                "--action",
+                "mark-paid",
+                "--limit",
+                "30",
+                "--to-bucket",
+            ]
+        )
+    assert exc.value.code == 3
+    captured = capsys.readouterr()
+    assert str(comp_id) in captured.out
+    assert "mark-paid" in captured.out
+    assert "dry run" in captured.out
+    assert "Report written to" not in captured.out
+    assert (
+        captured.err.strip()
+        == "Report upload failed (OSError). Dry run, nothing changed."
+    )
+    assert email not in captured.out
+    assert email not in captured.err
+    assert company_name not in captured.out
+    assert company_name not in captured.err
+    assert "Traceback" not in captured.out
+    assert "Traceback" not in captured.err
+
+    async def _fetch_company() -> Company | None:
+        async with async_session() as s:
+            return await s.get(Company, comp_id)
+
+    saved = asyncio.run(_fetch_company())
+    assert saved is not None
+    assert saved.plan == "trial"
+    assert saved.evaluation_limit == 5
+
+
+def test_exports_to_bucket_upload_failure_exit_2_no_csv_on_stdout(monkeypatch, capsys):
+    fixed_now = datetime(2026, 12, 1, 12, 30, 0, tzinfo=timezone.utc)
+    lead_email = f"fail-lead-{uuid.uuid4().hex}@example.com"
+    lead_company = "Fail Export Lead Co"
+    acct_email = f"fail-acct-{uuid.uuid4().hex}@example.com"
+    acct_company = "Fail Export Account Co"
+
+    async def _seed() -> None:
+        async with async_session() as s:
+            s.add(
+                TrialLead(
+                    id=uuid.uuid4(),
+                    full_name="Fail Lead",
+                    company_name=lead_company,
+                    email=lead_email,
+                    phone="+919876543210",
+                    designation="Admin",
+                    country="india",
+                    evaluation_area="housekeeping",
+                    consent_at=fixed_now,
+                    consent_version="v1",
+                    notification_status="sent",
+                )
+            )
+            comp = Company(
+                id=uuid.uuid4(),
+                name=acct_company,
+                plan="trial",
+            )
+            s.add(comp)
+            await s.flush()
+            s.add(
+                User(
+                    id=uuid.uuid4(),
+                    company_id=comp.id,
+                    firebase_uid=f"uid-{uuid.uuid4().hex}",
+                    email=acct_email,
+                    display_name="Fail Acct User",
+                    role=UserRole.FACILITIES_MANAGER,
+                )
+            )
+            await s.commit()
+
+    asyncio.run(_seed())
+    _patch_failing_cloud_storage(
+        monkeypatch,
+        RuntimeError("upload failed: secret-detail@example.com"),
+        bucket_name="vixenone-private",
+    )
+
+    for cli_main, marker_email, marker_company in (
+        (export_leads_main, lead_email, lead_company),
+        (export_accounts_main, acct_email, acct_company),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            cli_main(["--to-bucket"])
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err.strip() == "Bucket upload failed (RuntimeError)."
+        assert "secret-detail@example.com" not in captured.err
+        assert marker_email not in captured.out
+        assert marker_company not in captured.out
+        assert "Traceback" not in captured.err
