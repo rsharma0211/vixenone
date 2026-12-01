@@ -4,14 +4,12 @@ export const SUPPORT_EMAIL = 'hello@webitmore.com';
 
 export const TRIAL_STORAGE_KEYS = {
   leadId: 'vixenone_trial_lead_id',
-  fullName: 'vixenone_trial_full_name',
-  email: 'vixenone_trial_email',
 } as const;
 
 export const TRIAL_COPY = {
   heroLine: `Try VixenOne free for ${TRIAL_DAYS} days.`,
   requestTrialCta: 'Request Free Trial',
-  modalTitle: 'Request your free trial',
+  pageTitle: 'Start your free trial',
   trialFacts: [
     `${TRIAL_DAYS} days of product access`,
     `Up to ${TRIAL_EVALUATION_LIMIT} evaluations during the trial`,
@@ -21,8 +19,12 @@ export const TRIAL_COPY = {
   ],
   consentPrefix: 'I agree that WebITmore may contact me about this trial request.',
   consentLinkText: 'Read the privacy notice',
-  submitLabel: 'Request Free Trial',
-  submittingLabel: 'Sending...',
+  submitLabel: 'Start free trial',
+  submittingLabel: 'Starting your trial...',
+  googleLabel: 'Continue with Google',
+  passwordHint: 'Needed for Start free trial. Not needed for Continue with Google.',
+  googleCancelledError: 'Google sign-in was cancelled or failed.',
+  setupFailedError: 'We could not finish setting up your trial. Try again.',
   genericError: `We could not send your request. Try again, or email ${SUPPORT_EMAIL}.`,
   banner: {
     trialCounts: (daysLeft: number, used: number, limit: number) =>

@@ -17,7 +17,6 @@ import {
 import { useAuth } from '@/lib/auth/AuthContext';
 import { ROLE_LABELS } from '@/lib/auth/roles';
 import { TRIAL_COPY } from '@/lib/trialConfig';
-import { TrialEnquiryDialog } from '@/components/TrialEnquiryDialog';
 import { Button } from '@/components/ui/button';
 import {
   Accordion,
@@ -268,7 +267,6 @@ export const LandingPage: React.FC = () => {
 
   // Who it's for mobile carousel state
   const [roleIndex, setRoleIndex] = useState(0);
-  const [trialModalOpen, setTrialModalOpen] = useState(false);
 
   return (
     <div className="min-h-screen bg-background text-text flex flex-col overflow-x-clip">
@@ -321,7 +319,7 @@ export const LandingPage: React.FC = () => {
             })}
           </nav>
 
-          {/* Right side CTA: Sign in & Sign up OR Open app */}
+          {/* Right side CTA: Sign in & Free trial OR Open app */}
           <div className="flex items-center gap-3">
             {user ? (
               <Button
@@ -342,7 +340,7 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={() => setTrialModalOpen(true)}
+                  onClick={() => navigate('/free-trial')}
                 >
                   {TRIAL_COPY.requestTrialCta}
                 </Button>
@@ -387,7 +385,7 @@ export const LandingPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="lg"
-                    onClick={() => setTrialModalOpen(true)}
+                    onClick={() => navigate('/free-trial')}
                   >
                     {TRIAL_COPY.requestTrialCta}
                   </Button>
@@ -803,7 +801,7 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   className="w-full"
-                  onClick={() => setTrialModalOpen(true)}
+                  onClick={() => navigate('/free-trial')}
                 >
                   Get started
                 </Button>
@@ -820,7 +818,7 @@ export const LandingPage: React.FC = () => {
                 <Button
                   variant="primary"
                   className="w-full"
-                  onClick={() => setTrialModalOpen(true)}
+                  onClick={() => navigate('/free-trial')}
                 >
                   Get started
                 </Button>
@@ -1037,8 +1035,6 @@ export const LandingPage: React.FC = () => {
       >
         <ArrowUp className="h-5 w-5 text-navy" aria-hidden="true" />
       </button>
-
-      <TrialEnquiryDialog open={trialModalOpen} onOpenChange={setTrialModalOpen} />
     </div>
   );
 };

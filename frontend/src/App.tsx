@@ -6,6 +6,7 @@ import { EvaluationLayout } from '@/components/layout/EvaluationLayout';
 import { LandingPage } from '@/pages/LandingPage';
 import { PrivacyPage } from '@/pages/PrivacyPage';
 import { AuthPage } from '@/pages/AuthPage';
+import { FreeTrialPage } from '@/pages/FreeTrialPage';
 import { DevComponentsPage } from '@/pages/DevComponentsPage';
 import { EvaluationsListPage } from '@/pages/EvaluationsListPage';
 import { NewEvaluationPage } from '@/pages/NewEvaluationPage';
@@ -30,8 +31,12 @@ const router = createBrowserRouter([
     element: <AuthPage />,
   },
   {
+    path: '/free-trial',
+    element: <FreeTrialPage />,
+  },
+  {
     path: '/sign-up',
-    element: <AuthPage />,
+    element: <Navigate to="/free-trial" replace />,
   },
   {
     element: (

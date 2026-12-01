@@ -668,7 +668,14 @@ class ApiClient {
         },
       }
     );
+    if (response.status === 204) {
+      return;
+    }
     await this.handleResponse<void>(response);
+    throw new ApiHttpError(
+      `Unexpected claim response status (${response.status}).`,
+      response.status
+    );
   }
 }
 

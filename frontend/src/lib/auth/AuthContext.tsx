@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import {
   User,
   onAuthStateChanged,
@@ -12,6 +12,10 @@ import { auth, googleProvider, initFirebaseAuth } from '@/lib/firebase';
 import { apiClient, ApiHttpError, UserProfile } from '@/lib/api/client';
 import { UserRole } from '@/lib/auth/roles';
 import { TRIAL_STORAGE_KEYS } from '@/lib/trialConfig';
+
+export type ClaimTrialLeadResult =
+  | { ok: true }
+  | { ok: false; reason: 'no_lead' | 'http_error' | 'network_error' };
 
 interface AuthContextValue {
   user: User | null;
@@ -28,52 +32,70 @@ interface AuthContextValue {
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<UserProfile | null>;
+  waitForProfileLoad: (uid?: string) => Promise<void>;
+  claimTrialLead: (leadId?: string) => Promise<ClaimTrialLeadResult>;
   setProfile: React.Dispatch<React.SetStateAction<UserProfile | null>>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-let activeClaimLeadId: string | null = null;
+const activeClaims = new Map<string, Promise<ClaimTrialLeadResult>>();
 const completedClaimLeadIds = new Set<string>();
+const PROFILE_LOAD_TIMEOUT_MS = 15_000;
+
+interface ProfileLoadWaiter {
+  resolve: () => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 function clearTrialStorage(): void {
   try {
     sessionStorage.removeItem(TRIAL_STORAGE_KEYS.leadId);
-    sessionStorage.removeItem(TRIAL_STORAGE_KEYS.fullName);
-    sessionStorage.removeItem(TRIAL_STORAGE_KEYS.email);
   } catch {
     // Ignore sessionStorage errors
   }
 }
 
-async function claimStoredTrialLead(): Promise<void> {
-  let leadId: string | null = null;
-  try {
-    leadId = sessionStorage.getItem(TRIAL_STORAGE_KEYS.leadId);
-  } catch {
-    return;
+async function claimStoredTrialLead(explicitLeadId?: string): Promise<ClaimTrialLeadResult> {
+  let leadId: string | null = explicitLeadId ?? null;
+  if (!leadId) {
+    try {
+      leadId = sessionStorage.getItem(TRIAL_STORAGE_KEYS.leadId);
+    } catch {
+      return { ok: false, reason: 'no_lead' };
+    }
   }
-  if (!leadId) return;
-  if (activeClaimLeadId === leadId || completedClaimLeadIds.has(leadId)) {
-    return;
+  if (!leadId) {
+    return { ok: false, reason: 'no_lead' };
+  }
+  if (completedClaimLeadIds.has(leadId)) {
+    return { ok: true };
+  }
+  const existing = activeClaims.get(leadId);
+  if (existing) {
+    return existing;
   }
 
-  activeClaimLeadId = leadId;
-  try {
-    await apiClient.claimTrialEnquiry(leadId);
-    completedClaimLeadIds.add(leadId);
-    clearTrialStorage();
-  } catch (err: unknown) {
-    if (err instanceof ApiHttpError) {
+  const promise = (async (): Promise<ClaimTrialLeadResult> => {
+    try {
+      await apiClient.claimTrialEnquiry(leadId);
       completedClaimLeadIds.add(leadId);
       clearTrialStorage();
+      return { ok: true };
+    } catch (err: unknown) {
+      // Keep session storage on any failure; a later claim for the same lead is safe because the server keeps the first claim and returns 204.
+      if (err instanceof ApiHttpError) {
+        return { ok: false, reason: 'http_error' };
+      }
+      return { ok: false, reason: 'network_error' };
+    } finally {
+      activeClaims.delete(leadId);
     }
-    // On network error, keep session storage for the next sign-in and never show an error.
-  } finally {
-    if (activeClaimLeadId === leadId) {
-      activeClaimLeadId = null;
-    }
-  }
+  })();
+
+  activeClaims.set(leadId, promise);
+  return promise;
 }
 
 export function getInitials(name?: string | null): string {
@@ -89,11 +111,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const loadedUidRef = useRef<string | null>(null);
+  const profileLoadWaitersRef = useRef<Map<string, ProfileLoadWaiter[]>>(new Map());
 
   const fetchProfile = useCallback(async (firebaseUser: User): Promise<UserProfile> => {
     try {
       const userProfile = await apiClient.getMe();
-      setProfile(userProfile);
+      if (auth.currentUser?.uid === firebaseUser.uid) {
+        setProfile(userProfile);
+      }
       return userProfile;
     } catch {
       // Fallback to Firebase user info if backend fails momentarily
@@ -103,9 +129,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         display_name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'User',
         role: 'facilities_manager',
       };
-      setProfile(fallback);
+      if (auth.currentUser?.uid === firebaseUser.uid) {
+        setProfile(fallback);
+      }
       return fallback;
     }
+  }, []);
+
+  const waitForProfileLoad = useCallback((uid?: string): Promise<void> => {
+    const targetUid = uid ?? auth.currentUser?.uid;
+    if (!targetUid) {
+      return Promise.reject(new Error('No authenticated user.'));
+    }
+    if (loadedUidRef.current === targetUid) {
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      const waiter: ProfileLoadWaiter = {
+        resolve: () => {
+          clearTimeout(waiter.timer);
+          resolve();
+        },
+        reject: (err: Error) => {
+          clearTimeout(waiter.timer);
+          reject(err);
+        },
+        timer: setTimeout(() => {
+          const current = profileLoadWaitersRef.current.get(targetUid);
+          if (current) {
+            const remaining = current.filter((w) => w !== waiter);
+            if (remaining.length > 0) {
+              profileLoadWaitersRef.current.set(targetUid, remaining);
+            } else {
+              profileLoadWaitersRef.current.delete(targetUid);
+            }
+          }
+          reject(new Error('Timed out waiting for profile load.'));
+        }, PROFILE_LOAD_TIMEOUT_MS),
+      };
+      const waiters = profileLoadWaitersRef.current.get(targetUid) ?? [];
+      waiters.push(waiter);
+      profileLoadWaitersRef.current.set(targetUid, waiters);
+    });
   }, []);
 
   useEffect(() => {
@@ -114,10 +179,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {
+        loadedUidRef.current = null;
         await claimStoredTrialLead();
+        if (auth.currentUser?.uid !== firebaseUser.uid) {
+          return;
+        }
         await fetchProfile(firebaseUser);
+        if (auth.currentUser?.uid !== firebaseUser.uid) {
+          return;
+        }
+        loadedUidRef.current = firebaseUser.uid;
+        const waiters = profileLoadWaitersRef.current.get(firebaseUser.uid);
+        if (waiters) {
+          profileLoadWaitersRef.current.delete(firebaseUser.uid);
+          waiters.forEach((waiter) => waiter.resolve());
+        }
       } else {
+        loadedUidRef.current = null;
         setProfile(null);
+        profileLoadWaitersRef.current.forEach((waiters) => {
+          waiters.forEach((waiter) =>
+            waiter.reject(new Error('Authentication state changed to signed out.'))
+          );
+        });
+        profileLoadWaitersRef.current.clear();
       }
       setLoading(false);
     });
@@ -135,17 +220,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     displayName: string,
     role: UserRole
   ): Promise<UserProfile> => {
+    const normalizedEmail = email.trim().toLowerCase();
     let currentUser = auth.currentUser;
-    if (!currentUser || currentUser.email !== email) {
-      const cred = await createUserWithEmailAndPassword(auth, email, pass);
+    if (!currentUser || currentUser.email?.toLowerCase() !== normalizedEmail) {
+      const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, pass);
       currentUser = cred.user;
     }
     if (displayName && currentUser) {
       await updateFirebaseProfile(currentUser, { displayName });
     }
+    if (currentUser) {
+      await waitForProfileLoad(currentUser.uid);
+    }
     const updated = await apiClient.updateMe({
       display_name: displayName,
-      role: role,
+      role,
     });
     setProfile(updated);
     return updated;
@@ -157,6 +246,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = async () => {
     await firebaseSignOut(auth);
+    loadedUidRef.current = null;
     setProfile(null);
   };
 
@@ -166,6 +256,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return null;
   }, [fetchProfile]);
+
+  const claimTrialLead = useCallback((leadId?: string): Promise<ClaimTrialLeadResult> => {
+    return claimStoredTrialLead(leadId);
+  }, []);
 
   const initials = getInitials(profile?.display_name || user?.displayName);
 
@@ -181,6 +275,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithGoogle,
         signOut,
         refreshProfile,
+        waitForProfileLoad,
+        claimTrialLead,
         setProfile,
       }}
     >

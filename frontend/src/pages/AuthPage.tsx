@@ -1,39 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
-import { UserRole, ROLE_LABELS, USER_ROLES } from '@/lib/auth/roles';
-import { TRIAL_STORAGE_KEYS } from '@/lib/trialConfig';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 
-// Screen S1/S1b: Authentication (Sign in / Sign up)
+// Screen S1: Authentication (Sign in only)
 export const AuthPage: React.FC = () => {
   const navigate = useNavigate();
-  const location = useLocation();
-  const { user, loading: authLoading, signInWithEmail, signUpWithEmail, signInWithGoogle } = useAuth();
+  const { user, loading: authLoading, signInWithEmail, signInWithGoogle } = useAuth();
 
-  const isInitialSignUp = location.pathname === '/sign-up';
-  const [activeTab, setActiveTab] = useState<'sign-in' | 'sign-up'>(
-    isInitialSignUp ? 'sign-up' : 'sign-in'
-  );
-
-  // Sign-in states
   const [signInEmail, setSignInEmail] = useState('demo@vixenone.app');
   const [signInPassword, setSignInPassword] = useState('demo1234');
-
-  // Sign-up states
-  const [signUpName, setSignUpName] = useState('');
-  const [signUpEmail, setSignUpEmail] = useState('');
-  const [signUpPassword, setSignUpPassword] = useState('');
-  const [role, setRole] = useState<UserRole>('facilities_manager');
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -41,7 +19,7 @@ export const AuthPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Redirect signed-in users visiting /sign-in or /sign-up straight to /evaluations
+  // Redirect signed-in users visiting /sign-in straight to /evaluations
   const initialAuthChecked = useRef(false);
 
   useEffect(() => {
@@ -53,44 +31,6 @@ export const AuthPage: React.FC = () => {
       }
     }
   }, [user, authLoading, navigate]);
-
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(location.search);
-      const leadId = params.get('lead_id')?.trim();
-      if (leadId) {
-        sessionStorage.setItem(TRIAL_STORAGE_KEYS.leadId, leadId);
-      }
-      const savedName = sessionStorage.getItem(TRIAL_STORAGE_KEYS.fullName);
-      const savedEmail = sessionStorage.getItem(TRIAL_STORAGE_KEYS.email);
-      if (savedName) {
-        setSignUpName((prev) => prev || savedName);
-      }
-      if (savedEmail) {
-        setSignUpEmail((prev) => prev || savedEmail);
-      }
-    } catch {
-      // Ignore sessionStorage errors
-    }
-  }, [location.search]);
-
-  useEffect(() => {
-    if (location.pathname === '/sign-up') {
-      setActiveTab('sign-up');
-    } else if (location.pathname === '/sign-in') {
-      setActiveTab('sign-in');
-    }
-  }, [location.pathname]);
-
-  const handleTabChange = (tab: 'sign-in' | 'sign-up') => {
-    setActiveTab(tab);
-    setError(null);
-    if (tab === 'sign-in') {
-      navigate('/sign-in');
-    } else {
-      navigate('/sign-up');
-    }
-  };
 
   const handleEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -110,44 +50,6 @@ export const AuthPage: React.FC = () => {
     } catch (err: any) {
       console.error('[Sign-in Error]', err?.code, err?.message);
       setError(`Invalid email or password (${err?.code || 'auth/error'}). Please try again.`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleEmailSignUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    const trimmedName = signUpName.trim();
-    const trimmedEmail = signUpEmail.trim();
-
-    if (!trimmedName || !trimmedEmail || !signUpPassword) {
-      setError('Please fill in all required fields.');
-      return;
-    }
-
-    if (signUpPassword.length < 8) {
-      setError('Password must be at least 8 characters.');
-      return;
-    }
-
-    setLoading(true);
-
-    try {
-      await signUpWithEmail(trimmedEmail, signUpPassword, trimmedName, role);
-      navigate('/evaluations', { replace: true });
-    } catch (err: any) {
-      console.error('[Sign-up Error]', err);
-      if (err?.code === 'auth/email-already-in-use' || err?.message?.includes('email-already-in-use')) {
-        setError('Email already in use. Please sign in instead.');
-      } else if (err?.code === 'auth/weak-password' || err?.message?.includes('weak-password')) {
-        setError('Password must be at least 8 characters.');
-      } else if (err?.code === 'auth/invalid-email' || err?.message?.includes('invalid-email')) {
-        setError('Please enter a valid work email address.');
-      } else {
-        setError(err?.message || 'Unable to create account. Please try again.');
-      }
     } finally {
       setLoading(false);
     }
@@ -187,34 +89,11 @@ export const AuthPage: React.FC = () => {
       {/* Main card */}
       <div className="w-[400px] max-w-full rounded-lg border border-border bg-background p-8 space-y-6">
         {/* Brand Header */}
-        <div className="flex items-center justify-center select-none">
-          <img src="/logo.png" alt="VixenOne" className="h-10 w-auto max-w-full object-contain" />
-        </div>
-
-        {/* Tab switcher: Sign in · Sign up */}
-        <div className="flex border-b border-border">
-          <button
-            type="button"
-            onClick={() => handleTabChange('sign-in')}
-            className={`flex-1 pb-2.5 text-sm text-center font-medium transition-colors focus:outline-none ${
-              activeTab === 'sign-in'
-                ? 'text-text font-semibold border-b-2 border-accent'
-                : 'text-muted hover:text-text'
-            }`}
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            onClick={() => handleTabChange('sign-up')}
-            className={`flex-1 pb-2.5 text-sm text-center font-medium transition-colors focus:outline-none ${
-              activeTab === 'sign-up'
-                ? 'text-text font-semibold border-b-2 border-accent'
-                : 'text-muted hover:text-text'
-            }`}
-          >
-            Sign up
-          </button>
+        <div className="flex flex-col items-center justify-center gap-3 select-none">
+          <Link to="/">
+            <img src="/logo.png" alt="VixenOne" className="h-10 w-auto max-w-full object-contain" />
+          </Link>
+          <h1 className="text-lg font-semibold text-text">Sign in</h1>
         </div>
 
         {/* Continue with Google button */}
@@ -269,193 +148,84 @@ export const AuthPage: React.FC = () => {
           </div>
         )}
 
-        {/* Tab 1: Sign in Form */}
-        {activeTab === 'sign-in' ? (
-          <form onSubmit={handleEmailSignIn} noValidate className="space-y-4">
-            <div className="space-y-1.5 text-left">
-              <label
-                htmlFor="email-input"
-                className="text-xs font-medium text-text block"
-              >
-                Email
-              </label>
-              <Input
-                id="email-input"
-                type="email"
-                value={signInEmail}
-                onChange={(e) => setSignInEmail(e.target.value)}
-                placeholder="you@company.com"
-                className="h-9"
-              />
-            </div>
-
-            <div className="space-y-1.5 text-left">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="password-input"
-                  className="text-xs font-medium text-text block"
-                >
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={handleForgotPassword}
-                  className="text-xs text-navy font-medium hover:underline focus:outline-none"
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <div className="relative">
-                <Input
-                  id="password-input"
-                  type={showPassword ? 'text' : 'password'}
-                  value={signInPassword}
-                  onChange={(e) => setSignInPassword(e.target.value)}
-                  className="h-9 pr-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-text focus:outline-none"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={loading || googleLoading}
-              className="w-full h-10 font-medium justify-center"
+        {/* Sign in Form */}
+        <form onSubmit={handleEmailSignIn} noValidate className="space-y-4">
+          <div className="space-y-1.5 text-left">
+            <label
+              htmlFor="email-input"
+              className="text-xs font-medium text-text block"
             >
-              {loading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                'Sign in'
-              )}
-            </Button>
-          </form>
-        ) : (
-          /* Tab 2: Sign up Form */
-          <form onSubmit={handleEmailSignUp} noValidate className="space-y-4">
-            <div className="space-y-1.5 text-left">
-              <label
-                htmlFor="signup-name"
-                className="text-xs font-medium text-text block"
-              >
-                Full name
-              </label>
-              <Input
-                id="signup-name"
-                type="text"
-                value={signUpName}
-                onChange={(e) => setSignUpName(e.target.value)}
-                placeholder="Priya Sharma"
-                className="h-9"
-              />
-            </div>
+              Email
+            </label>
+            <Input
+              id="email-input"
+              type="email"
+              value={signInEmail}
+              onChange={(e) => setSignInEmail(e.target.value)}
+              placeholder="you@company.com"
+              className="h-9"
+            />
+          </div>
 
-            <div className="space-y-1.5 text-left">
+          <div className="space-y-1.5 text-left">
+            <div className="flex items-center justify-between">
               <label
-                htmlFor="signup-email"
-                className="text-xs font-medium text-text block"
-              >
-                Work email
-              </label>
-              <Input
-                id="signup-email"
-                type="email"
-                value={signUpEmail}
-                onChange={(e) => setSignUpEmail(e.target.value)}
-                placeholder="you@company.com"
-                className="h-9"
-              />
-            </div>
-
-            <div className="space-y-1.5 text-left">
-              <label
-                htmlFor="signup-password"
+                htmlFor="password-input"
                 className="text-xs font-medium text-text block"
               >
                 Password
               </label>
-              <div className="relative">
-                <Input
-                  id="signup-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={signUpPassword}
-                  onChange={(e) => setSignUpPassword(e.target.value)}
-                  placeholder=""
-                  className="h-9 pr-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-text focus:outline-none"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-              <p className="text-xs text-muted">At least 8 characters</p>
-            </div>
-
-            <div className="space-y-1.5 text-left">
-              <label
-                htmlFor="signup-role"
-                className="text-xs font-medium text-text block"
-              >
-                Role
-              </label>
-              <Select value={role} onValueChange={(val) => setRole(val as UserRole)}>
-                <SelectTrigger id="signup-role" className="h-9">
-                  <SelectValue placeholder="Select role">{ROLE_LABELS[role]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {USER_ROLES.map((roleKey) => (
-                    <SelectItem key={roleKey} value={roleKey}>
-                      {ROLE_LABELS[roleKey]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={loading || googleLoading}
-              className="w-full h-10 font-medium justify-center"
-            >
-              {loading ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                'Create account'
-              )}
-            </Button>
-
-            <div className="text-center pt-1">
               <button
                 type="button"
-                onClick={() => handleTabChange('sign-in')}
-                className="text-xs text-muted hover:text-text"
+                onClick={handleForgotPassword}
+                className="text-xs text-navy font-medium hover:underline focus:outline-none"
               >
-                Already have an account?{' '}
-                <span className="text-navy font-semibold hover:underline">Sign in</span>
+                Forgot password?
               </button>
             </div>
-          </form>
-        )}
+            <div className="relative">
+              <Input
+                id="password-input"
+                type={showPassword ? 'text' : 'password'}
+                value={signInPassword}
+                onChange={(e) => setSignInPassword(e.target.value)}
+                className="h-9 pr-9"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-text focus:outline-none"
+              >
+                {showPassword ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={loading || googleLoading}
+            className="w-full h-10 font-medium justify-center"
+          >
+            {loading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              'Sign in'
+            )}
+          </Button>
+        </form>
+
+        <div className="text-center text-xs text-muted pt-1">
+          New to VixenOne?{' '}
+          <Link to="/free-trial" className="text-navy font-medium hover:underline">
+            Start free trial
+          </Link>
+        </div>
       </div>
 
       {/* Info box below card */}
