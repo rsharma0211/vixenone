@@ -7,6 +7,34 @@ if [ "$1" = "prepare" ]; then
     exec python -m app.cli.prepare "$@"
 fi
 
+if [ "$1" = "ops" ]; then
+    shift
+    OPS_CMD="${1:-}"
+    if [ -z "$OPS_CMD" ]; then
+        echo "Unknown ops command: " >&2
+        exit 2
+    fi
+    shift
+    case "$OPS_CMD" in
+        resend-notifications)
+            exec python -m app.cli.resend_trial_notifications "$@"
+            ;;
+        change-plan)
+            exec python -m app.cli.change_plan "$@"
+            ;;
+        export-leads)
+            exec python -m app.cli.export_leads_csv "$@"
+            ;;
+        export-accounts)
+            exec python -m app.cli.export_accounts_csv "$@"
+            ;;
+        *)
+            echo "Unknown ops command: $OPS_CMD" >&2
+            exit 2
+            ;;
+    esac
+fi
+
 if [ "$#" -gt 0 ]; then
     exec "$@"
 fi

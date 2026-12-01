@@ -4,8 +4,14 @@ from collections.abc import Sequence
 from datetime import datetime
 import sys
 from typing import Optional
+import uuid
 
 from app.core.database import async_session
+from app.services.ops_output import (
+    BucketOutputError,
+    require_cloud_storage,
+    write_ops_text_to_bucket,
+)
 from app.services.plan_change_service import (
     AccountSnapshot,
     PlanChangeError,
@@ -36,12 +42,28 @@ def _format_account(label: str, snap: AccountSnapshot) -> str:
     return "\n".join(lines)
 
 
+def _format_report_lines(result: PlanChangeResult) -> list[str]:
+    if not result.applied:
+        return [
+            _format_account("Account", result.before),
+            f"Dry run (no changes saved): action={result.action}, event={result.event_type}",
+            _format_account("Planned after", result.after),
+        ]
+    return [
+        _format_account("Before", result.before),
+        _format_account("After", result.after),
+        f"Applied action={result.action}, event={result.event_type}",
+    ]
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli.change_plan",
         description="Inspect or change an account's plan.",
     )
-    parser.add_argument("--email", required=True, help="User email address.")
+    target_group = parser.add_mutually_exclusive_group(required=True)
+    target_group.add_argument("--email", default=None, help="User email address.")
+    target_group.add_argument("--account-id", default=None, help="Company account UUID.")
     parser.add_argument(
         "--action",
         required=True,
@@ -65,6 +87,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Apply the change. Without this flag, runs as a dry run.",
     )
+    parser.add_argument(
+        "--to-bucket",
+        action="store_true",
+        help="Write the full report to the private storage bucket instead of stdout.",
+    )
     return parser
 
 
@@ -72,8 +99,19 @@ def _parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    if not args.email.strip():
+    if args.email is not None and not args.email.strip():
         parser.error("--email must not be empty.")
+
+    if args.account_id is not None:
+        raw_id = args.account_id.strip()
+        if not raw_id:
+            parser.error("--account-id must not be empty.")
+        try:
+            args.account_id_uuid = uuid.UUID(raw_id)
+        except ValueError:
+            parser.error("--account-id must be a valid UUID.")
+    else:
+        args.account_id_uuid = None
 
     if args.action == "mark-paid":
         if args.limit is None:
@@ -104,6 +142,7 @@ async def _run(args: argparse.Namespace) -> PlanChangeResult:
             return await mark_paid(
                 session,
                 email=args.email,
+                account_id=args.account_id_uuid,
                 limit=args.limit,
                 apply=args.apply,
             )
@@ -111,34 +150,59 @@ async def _run(args: argparse.Namespace) -> PlanChangeResult:
             return await extend_trial(
                 session,
                 email=args.email,
+                account_id=args.account_id_uuid,
                 days=args.days,
                 apply=args.apply,
             )
         return await end_paid(
             session,
             email=args.email,
+            account_id=args.account_id_uuid,
             apply=args.apply,
         )
 
 
 def run_change_plan(argv: Optional[Sequence[str]] = None) -> int:
     args = _parse_args(argv)
+    if args.to_bucket:
+        try:
+            require_cloud_storage()
+        except BucketOutputError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+
     try:
         result = asyncio.run(_run(args))
     except PlanChangeError as exc:
-        print(f"Refused: {exc}")
+        if args.to_bucket:
+            reason = exc.safe_reason or str(exc)
+            print(f"Refused: {reason}")
+        else:
+            print(f"Refused: {exc}")
         return 1
 
-    if not result.applied:
-        print(_format_account("Account", result.before))
+    report_lines = _format_report_lines(result)
+    if args.to_bucket:
+        report_text = "\n".join(report_lines) + "\n"
+        try:
+            written = asyncio.run(
+                write_ops_text_to_bucket("change-plan", report_text, extension="txt")
+            )
+        except BucketOutputError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        mode_label = "applied" if result.applied else "dry run"
         print(
-            f"Dry run (no changes saved): action={result.action}, event={result.event_type}"
+            f"account_id={result.before.account_id} "
+            f"action={result.action} "
+            f"mode={mode_label} "
+            f"event={result.event_type}"
         )
-        print(_format_account("Planned after", result.after))
-    else:
-        print(_format_account("Before", result.before))
-        print(_format_account("After", result.after))
-        print(f"Applied action={result.action}, event={result.event_type}")
+        print(f"Report written to gs://{written.bucket_name}/{written.object_name}")
+        return 0
+
+    for line in report_lines:
+        print(line)
     return 0
 
 

@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 class PlanChangeError(Exception):
     """Raised when a plan change is refused or the target account is invalid."""
 
+    def __init__(self, message: str, *, safe_reason: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.safe_reason = safe_reason
+
 
 @dataclass(frozen=True)
 class AccountSnapshot:
@@ -85,18 +89,37 @@ async def lookup_company_by_email(session: AsyncSession, email: str) -> Company:
     company_ids = list(res.scalars().all())
 
     if len(company_ids) == 0:
-        raise PlanChangeError(f"No account found for {normalized}.")
+        raise PlanChangeError(
+            f"No account found for {normalized}.",
+            safe_reason="No account found for email.",
+        )
     if len(company_ids) > 1:
-        raise PlanChangeError(f"Multiple accounts found for {normalized}; expected exactly one.")
+        raise PlanChangeError(
+            f"Multiple accounts found for {normalized}; expected exactly one.",
+            safe_reason="Multiple accounts found for email; expected exactly one.",
+        )
 
     comp_stmt = select(Company).where(Company.id == company_ids[0])
     company = (await session.execute(comp_stmt)).scalar_one_or_none()
     if company is None:
-        raise PlanChangeError(f"No account found for {normalized}.")
+        raise PlanChangeError(
+            f"No account found for {normalized}.",
+            safe_reason="No account found for email.",
+        )
 
     if company.plan == "internal":
         raise PlanChangeError("Internal accounts cannot be modified.")
 
+    return company
+
+
+async def lookup_company_by_id(session: AsyncSession, account_id: uuid.UUID) -> Company:
+    comp_stmt = select(Company).where(Company.id == account_id)
+    company = (await session.execute(comp_stmt)).scalar_one_or_none()
+    if company is None:
+        raise PlanChangeError(f"No account found for {account_id}.")
+    if company.plan == "internal":
+        raise PlanChangeError("Internal accounts cannot be modified.")
     return company
 
 
@@ -192,13 +215,21 @@ def _compute_end_paid(
 async def _execute_plan_change(
     session: AsyncSession,
     *,
-    email: str,
+    email: Optional[str] = None,
+    account_id: Optional[uuid.UUID] = None,
     action: str,
     apply: bool,
     compute_fn: Callable[[Company, datetime], Tuple[Dict[str, Any], str]],
 ) -> PlanChangeResult:
+    if (email is None) == (account_id is None):
+        raise PlanChangeError("Provide exactly one of email or account_id.")
+
     now_utc = _ensure_utc(clock.get_utc_now())
-    looked_up = await lookup_company_by_email(session, email)
+    if account_id is not None:
+        looked_up = await lookup_company_by_id(session, account_id)
+    else:
+        assert email is not None
+        looked_up = await lookup_company_by_email(session, email)
 
     if not apply:
         before = _snapshot(looked_up)
@@ -254,13 +285,15 @@ async def _execute_plan_change(
 async def mark_paid(
     session: AsyncSession,
     *,
-    email: str,
+    email: Optional[str] = None,
+    account_id: Optional[uuid.UUID] = None,
     limit: int,
     apply: bool = True,
 ) -> PlanChangeResult:
     return await _execute_plan_change(
         session,
         email=email,
+        account_id=account_id,
         action="mark-paid",
         apply=apply,
         compute_fn=lambda comp, now: _compute_mark_paid(comp, limit, now),
@@ -270,13 +303,15 @@ async def mark_paid(
 async def extend_trial(
     session: AsyncSession,
     *,
-    email: str,
+    email: Optional[str] = None,
+    account_id: Optional[uuid.UUID] = None,
     days: int,
     apply: bool = True,
 ) -> PlanChangeResult:
     return await _execute_plan_change(
         session,
         email=email,
+        account_id=account_id,
         action="extend-trial",
         apply=apply,
         compute_fn=lambda comp, now: _compute_extend_trial(comp, days, now),
@@ -286,12 +321,14 @@ async def extend_trial(
 async def end_paid(
     session: AsyncSession,
     *,
-    email: str,
+    email: Optional[str] = None,
+    account_id: Optional[uuid.UUID] = None,
     apply: bool = True,
 ) -> PlanChangeResult:
     return await _execute_plan_change(
         session,
         email=email,
+        account_id=account_id,
         action="end-paid",
         apply=apply,
         compute_fn=lambda comp, now: _compute_end_paid(comp, now),
