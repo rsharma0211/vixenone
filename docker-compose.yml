@@ -60,6 +60,9 @@ services:
     volumes:
       - ./backend:/app
       - ./uploads:/app/uploads
+    env_file:
+      - path: .env
+        required: false
     environment:
       - PROJECT_NAME=${PROJECT_NAME:-VixenOne}
       - ENV=${ENV:-development}
