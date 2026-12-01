@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EvaluationTabHeader } from '@/components/EvaluationTabHeader';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import { useUnsavedChangesGuard } from '@/components/UnsavedChangesGuard';
 import { EVALUATION_CHANGED_EVENT } from '@/lib/events';
 import {
@@ -672,7 +673,9 @@ export const RequirementsReviewPage: React.FC = () => {
             className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg px-4 py-3 text-sm text-status-noncompliant-text flex items-center gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{analyseError}</span>
+            <span>
+              <SupportEmailText text={analyseError} />
+            </span>
           </div>
         )}
 

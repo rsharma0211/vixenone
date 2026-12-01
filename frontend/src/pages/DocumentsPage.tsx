@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DocumentSlot, DocumentSlotError } from '@/components/DocumentSlot';
 import { RerunExtractionDialog } from '@/components/RerunExtractionDialog';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import type { EvaluationLayoutContext } from '@/components/layout/EvaluationLayout';
 import { isJobActive } from '@/lib/evaluationRouting';
 import { EVALUATION_CHANGED_EVENT } from '@/lib/events';
@@ -502,7 +503,9 @@ export const DocumentsPage: React.FC = () => {
       {pageError && (
         <div role="alert" className={ERROR_BANNER_CLASS}>
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{pageError}</span>
+          <span>
+            <SupportEmailText text={pageError} />
+          </span>
         </div>
       )}
 
@@ -544,7 +547,9 @@ export const DocumentsPage: React.FC = () => {
       {extractError && (
         <div role="alert" className={ERROR_BANNER_CLASS}>
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{extractError}</span>
+          <span>
+            <SupportEmailText text={extractError} />
+          </span>
         </div>
       )}
 

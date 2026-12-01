@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import { getEvaluationEntryPath } from '@/lib/evaluationRouting';
 import { LifecycleStatus } from '@/components/status/LifecycleStatus';
 import { KpiTile } from '@/components/KpiTile';
@@ -214,7 +215,9 @@ export const EvaluationsListPage: React.FC = () => {
         <div className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg p-6 text-center text-sm space-y-3">
           <div className="flex items-center justify-center gap-2 text-status-noncompliant-text font-medium">
             <AlertCircle className="w-5 h-5" />
-            <span>Failed to load evaluations: {error}</span>
+            <span>
+              Failed to load evaluations: <SupportEmailText text={error} />
+            </span>
           </div>
           <Button variant="outline" size="sm" onClick={fetchEvaluations}>
             Try again
@@ -260,7 +263,9 @@ export const EvaluationsListPage: React.FC = () => {
               <span>New evaluation</span>
             </Button>
             {newEvalDisabledReason && (
-              <p className="text-xs text-muted">{newEvalDisabledReason}</p>
+              <p className="text-xs text-muted">
+                <SupportEmailText text={newEvalDisabledReason} />
+              </p>
             )}
           </div>
         </div>
@@ -291,7 +296,9 @@ export const EvaluationsListPage: React.FC = () => {
             <span>New evaluation</span>
           </Button>
           {newEvalDisabledReason && (
-            <span className="text-xs text-muted">{newEvalDisabledReason}</span>
+            <span className="text-xs text-muted">
+              <SupportEmailText text={newEvalDisabledReason} />
+            </span>
           )}
         </div>
       </div>
@@ -299,7 +306,9 @@ export const EvaluationsListPage: React.FC = () => {
       {error && (
         <div className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg px-4 py-3 text-sm text-status-noncompliant-text flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
+          <span>
+            <SupportEmailText text={error} />
+          </span>
         </div>
       )}
 

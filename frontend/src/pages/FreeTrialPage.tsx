@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { TrialEnquiryFields } from '@/components/TrialEnquiryFields';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import {
   apiClient,
   ApiHttpError,
@@ -337,7 +338,9 @@ export const FreeTrialPage: React.FC = () => {
           {TRIAL_COPY.trialFacts.map((fact) => (
             <li key={fact} className="flex items-start gap-2">
               <CheckCircle2 className="w-3.5 h-3.5 text-status-compliant-text shrink-0 mt-0.5" />
-              <span>{fact}</span>
+              <span>
+                <SupportEmailText text={fact} />
+              </span>
             </li>
           ))}
         </ul>
@@ -358,7 +361,7 @@ export const FreeTrialPage: React.FC = () => {
                   .
                 </>
               ) : (
-                topError.message
+                <SupportEmailText text={topError.message} />
               )}
             </span>
           </div>

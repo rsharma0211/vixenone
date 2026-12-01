@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { PRIVACY_CONTENT } from '@/lib/privacyContent';
+import { SupportEmailText } from '@/components/SupportEmailText';
 
 export const PrivacyPage: React.FC = () => {
   return (
@@ -38,13 +39,15 @@ export const PrivacyPage: React.FC = () => {
                 </h2>
                 {section.paragraphs?.map((paragraph) => (
                   <p key={paragraph} className="text-base text-text leading-relaxed">
-                    {paragraph}
+                    <SupportEmailText text={paragraph} />
                   </p>
                 ))}
                 {section.items && (
                   <ul className="list-disc pl-6 space-y-2 text-base text-text leading-relaxed">
                     {section.items.map((item) => (
-                      <li key={item}>{item}</li>
+                      <li key={item}>
+                        <SupportEmailText text={item} />
+                      </li>
                     ))}
                   </ul>
                 )}

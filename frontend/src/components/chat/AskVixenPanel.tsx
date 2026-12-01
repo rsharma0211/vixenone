@@ -5,6 +5,7 @@ import { apiClient } from '@/lib/api/client';
 import { notifyEvaluationChanged } from '@/lib/events';
 import { cn } from '@/lib/utils';
 import { ChatSummaryTable } from './ChatSummaryTable';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import type {
   ChatTurnResponse,
   ChatExpect,
@@ -586,7 +587,9 @@ export const AskVixenPanel: React.FC<AskVixenPanelProps> = ({ isOpen, onClose })
                 {msg.isProgress ? (
                   <div className="flex items-center gap-2 text-xs text-navy font-medium">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-navy shrink-0" />
-                    <span>{msg.text}</span>
+                    <span>
+                      <SupportEmailText text={msg.text} />
+                    </span>
                   </div>
                 ) : (
                   <>
@@ -630,7 +633,9 @@ export const AskVixenPanel: React.FC<AskVixenPanelProps> = ({ isOpen, onClose })
                         </div>
                       </div>
                     ) : (
-                      <div className="whitespace-pre-wrap">{msg.text}</div>
+                      <div className="whitespace-pre-wrap">
+                        <SupportEmailText text={msg.text} />
+                      </div>
                     )}
 
                     {/* Files Card for expect kind 'files' */}
@@ -780,7 +785,9 @@ export const AskVixenPanel: React.FC<AskVixenPanelProps> = ({ isOpen, onClose })
               )}
             </button>
             {uploadError && (
-              <p className="text-xs text-status-noncompliant-text mt-1">{uploadError}</p>
+              <p className="text-xs text-status-noncompliant-text mt-1">
+                <SupportEmailText text={uploadError} />
+              </p>
             )}
           </div>
         )}

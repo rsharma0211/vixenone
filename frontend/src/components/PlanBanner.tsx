@@ -2,6 +2,7 @@ import React from 'react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { formatPlanResetDateIst } from '@/lib/plan';
 import { TRIAL_COPY } from '@/lib/trialConfig';
+import { SupportEmailText } from '@/components/SupportEmailText';
 
 export const PlanBanner: React.FC = () => {
   const { profile } = useAuth();
@@ -49,8 +50,14 @@ export const PlanBanner: React.FC = () => {
       role="status"
       className="mb-6 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm text-text flex flex-wrap items-center justify-between gap-2 print:hidden"
     >
-      <span className="font-medium">{primaryText}</span>
-      {secondaryText && <span className="text-muted">{secondaryText}</span>}
+      <span className="font-medium">
+        <SupportEmailText text={primaryText} />
+      </span>
+      {secondaryText && (
+        <span className="text-muted">
+          <SupportEmailText text={secondaryText} />
+        </span>
+      )}
     </div>
   );
 };

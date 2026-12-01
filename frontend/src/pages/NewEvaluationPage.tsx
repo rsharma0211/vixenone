@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import { extractPlanError, getNewEvaluationDisabledReason } from '@/lib/plan';
 import type { EvaluationDetailResponse } from '@/lib/types';
 import { AddLocationDialog } from '@/components/AddLocationDialog';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -300,7 +301,9 @@ export const NewEvaluationPage: React.FC<NewEvaluationPageProps> = ({
           className="rounded-lg border border-status-noncompliant-text/30 bg-status-noncompliant-bg px-4 py-3 text-sm text-status-noncompliant-text flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>{pageError}</span>
+          <span>
+            <SupportEmailText text={pageError} />
+          </span>
         </div>
       )}
 

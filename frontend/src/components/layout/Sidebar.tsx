@@ -15,6 +15,7 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import { getEvaluationEntryPath } from '@/lib/evaluationRouting';
 import { EVALUATION_CHANGED_EVENT } from '@/lib/events';
 import { getNewEvaluationDisabledReason } from '@/lib/plan';
+import { SupportEmailText } from '@/components/SupportEmailText';
 import type { EvaluationSummaryResponse } from '@/lib/types';
 
 interface SidebarProps {
@@ -111,7 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed }) => {
               </Button>
               {newEvalDisabledReason && (
                 <p className="mt-1.5 text-xs text-muted text-center">
-                  {newEvalDisabledReason}
+                  <SupportEmailText text={newEvalDisabledReason} />
                 </p>
               )}
             </div>
