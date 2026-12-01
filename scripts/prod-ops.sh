@@ -34,7 +34,7 @@ for arg in "$@"; do
 done
 
 if [ -z "$COMMAND" ]; then
-  echo "Usage: $0 [--dry-run] <export-leads|export-accounts|change-plan|resend-notifications>" >&2
+  echo "Usage: $0 [--dry-run] <export-leads|export-accounts|change-plan|resend-notifications|set-admin>" >&2
   exit 1
 fi
 
@@ -411,6 +411,118 @@ step_resend_notifications() {
   return 0
 }
 
+validate_set_admin_inputs() {
+  local account_id="${ACCOUNT_ID:-}"
+  local action="${ACTION:-}"
+
+  local uuid_re='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+  if [ -z "$account_id" ] || ! [[ "$account_id" =~ $uuid_re ]]; then
+    echo "Error: ACCOUNT_ID must be a valid UUID (got '${account_id}')." >&2
+    exit 1
+  fi
+
+  case "$action" in
+    grant|revoke)
+      ;;
+    *)
+      echo "Error: ACTION must be grant or revoke (got '${action}')." >&2
+      exit 1
+      ;;
+  esac
+}
+
+read_set_admin_log() {
+  local exec_name="$1"
+  local log_cmd="${CLOUD_TOOLS} gcloud logging read 'resource.type=\"cloud_run_job\" AND labels.\"run.googleapis.com/execution_name\"=\"${exec_name}\"' --project \"${PROD_PROJECT_ID}\" --limit=20 --format=\"value(textPayload)\""
+  local try=1
+  while [ "$try" -le 6 ]; do
+    local log_out=""
+    log_out=$("${CLOUD_TOOLS}" gcloud logging read \
+      "resource.type=\"cloud_run_job\" AND labels.\"run.googleapis.com/execution_name\"=\"${exec_name}\"" \
+      --project "${PROD_PROJECT_ID}" \
+      --limit=20 \
+      --format="value(textPayload)" 2>/dev/null || true)
+    local result_line=""
+    result_line=$(printf '%s\n' "$log_out" | grep '^user_id=' | head -n 1 || true)
+    if [ -n "$result_line" ]; then
+      echo "$result_line"
+      return 0
+    fi
+    if [ "$try" -lt 6 ]; then
+      sleep 5
+    fi
+    try=$((try + 1))
+  done
+
+  echo "Execution: ${exec_name}"
+  echo "Result line not found yet. Run this command to check the job logs:"
+  echo "  ${log_cmd}"
+  return 0
+}
+
+step_set_admin() {
+  validate_set_admin_inputs
+  load_config
+  check_prepare_max_retries
+
+  local action_flag="--revoke"
+  if [ "${ACTION}" = "grant" ]; then
+    action_flag="--grant"
+  fi
+
+  local args="ops,set-admin,--account-id,${ACCOUNT_ID},${action_flag}"
+  if [ "${APPLY:-0}" = "1" ]; then
+    args="${args},--apply"
+  fi
+
+  if [ "$DRY_RUN" = "1" ]; then
+    run_cloud_cmd gcloud run jobs execute vixenone-prepare \
+      --project "${PROD_PROJECT_ID}" \
+      --region "${PROD_REGION}" \
+      --args="${args}" \
+      --wait
+    run_cloud_cmd gcloud logging read \
+      "resource.type=\"cloud_run_job\" AND labels.\"run.googleapis.com/execution_name\"=\"<execution-name>\"" \
+      --project "${PROD_PROJECT_ID}" \
+      --limit=20 \
+      --format="value(textPayload)"
+    return 0
+  fi
+
+  local exec_out rc=0
+  exec_out=$("${CLOUD_TOOLS}" gcloud run jobs execute vixenone-prepare \
+    --project "${PROD_PROJECT_ID}" \
+    --region "${PROD_REGION}" \
+    --args="${args}" \
+    --wait 2>&1) || rc=$?
+  echo "$exec_out"
+  if [ "$rc" -ne 0 ]; then
+    echo "Error: set-admin job failed (exit code ${rc})." >&2
+    if [ "${APPLY:-0}" = "1" ]; then
+      echo "APPLY=1 was set; the change may be applied. Check the job logs before you run it again." >&2
+    else
+      echo "APPLY=1 was not set; no change was applied." >&2
+    fi
+    local exec_name=""
+    exec_name=$(printf '%s\n' "$exec_out" | grep -oE 'vixenone-prepare-[a-z0-9]+' | head -n 1 || true)
+    if [ -n "$exec_name" ]; then
+      read_set_admin_log "$exec_name"
+    else
+      echo "Execution name not found. Check the job logs." >&2
+    fi
+    exit "$rc"
+  fi
+
+  local exec_name=""
+  exec_name=$(printf '%s\n' "$exec_out" | grep -oE 'vixenone-prepare-[a-z0-9]+' | head -n 1 || true)
+  if [ -z "$exec_name" ]; then
+    echo "Execution name not found. Check the job logs." >&2
+    exit 1
+  fi
+
+  read_set_admin_log "$exec_name"
+}
+
 case "$COMMAND" in
   export-leads)
     step_export "export-leads" "csv"
@@ -423,6 +535,9 @@ case "$COMMAND" in
     ;;
   resend-notifications)
     step_resend_notifications
+    ;;
+  set-admin)
+    step_set_admin
     ;;
   *)
     echo "Unknown command: $COMMAND" >&2

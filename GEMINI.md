@@ -199,6 +199,7 @@ Every task ends with `make test` passing. Tasks touching schemas also run `make 
 ### Backend
 - Routers are thin: validate input, call a service, return a schema. No business logic in routers.
 - Every route depends on the auth dependency, except the public routes. Public routes: `/api/health`, `/health`, and the free trial enquiry endpoint `POST /api/trial-enquiries`. Any other public route needs a change to this rulebook first.
+- Admin routes live in the /api/admin router, which sets the admin check once; the guard test asserts the route count.
 - Data layer: PostgreSQL 18, async SQLAlchemy 2 with psycopg 3. All schema changes via Alembic migrations only. Repositories use SQLAlchemy sessions.
 - Data isolation: every query filters by the authenticated Firebase uid. No route returns another user's data.
 - Files: only accessed through the storage service interface (`StorageService`). Never touch the filesystem directly from routes.

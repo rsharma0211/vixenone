@@ -1,4 +1,4 @@
-.PHONY: help up down logs seed prepare reset migrate db-shell test types lint lint-fix lint-api lint-fix-api type-check type-check-api cloud-login cloud-config cloud-check deploy-config deploy-api build-web bundle-check deploy-web deploy prod-smoke prod-seed export-leads export-accounts change-plan resend-notifications prod-export-leads prod-export-accounts prod-change-plan prod-resend-notifications
+.PHONY: help up down logs seed prepare reset migrate db-shell test types lint lint-fix lint-api lint-fix-api type-check type-check-api cloud-login cloud-config cloud-check deploy-config deploy-api build-web bundle-check deploy-web deploy prod-smoke prod-seed export-leads export-accounts change-plan resend-notifications set-admin prod-export-leads prod-export-accounts prod-change-plan prod-resend-notifications prod-set-admin
 
 DRY_RUN ?= 0
 DRY_FLAG = $(if $(filter 1 true TRUE yes,$(DRY_RUN)),--dry-run,)
@@ -33,10 +33,12 @@ help:
 	@echo "  make export-accounts       - Export local company accounts to exports/ CSV"
 	@echo "  make change-plan           - Change local account plan (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1]"
 	@echo "  make resend-notifications  - Resend failed local trial lead notifications"
+	@echo "  make set-admin             - Grant or revoke local admin access (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<grant|revoke> [APPLY=1]"
 	@echo "  make prod-export-leads     - Export production trial leads to exports/ CSV (DRY_RUN=1 supported)"
 	@echo "  make prod-export-accounts  - Export production company accounts to exports/ CSV (DRY_RUN=1 supported)"
 	@echo "  make prod-change-plan      - Change production account plan (ACCOUNT_ID=<uuid> ACTION=<mark-paid|extend-trial|end-paid> [LIMIT=N] [DAYS=N] [APPLY=1] [DRY_RUN=1])"
 	@echo "  make prod-resend-notifications - Resend failed production trial lead notifications (DRY_RUN=1 supported)"
+	@echo "  make prod-set-admin        - Grant or revoke production admin access (ACCOUNT_ID=<uuid> ACTION=<grant|revoke> [APPLY=1] [DRY_RUN=1])"
 
 up:
 	@mkdir -p emulator-data uploads
@@ -256,6 +258,37 @@ change-plan:
 resend-notifications:
 	@docker compose exec -T api python -m app.cli.resend_trial_notifications
 
+set-admin:
+	@EMAIL='$(subst ','\'',$(EMAIL))' \
+	ACCOUNT_ID='$(subst ','\'',$(ACCOUNT_ID))' \
+	ACTION='$(subst ','\'',$(ACTION))' \
+	APPLY='$(subst ','\'',$(APPLY))' \
+	sh -e -c ' \
+	if [ -n "$$EMAIL" ] && [ -n "$$ACCOUNT_ID" ]; then \
+		echo "Error: Pass either EMAIL or ACCOUNT_ID, not both." >&2; \
+		exit 1; \
+	fi; \
+	if [ -z "$$EMAIL" ] && [ -z "$$ACCOUNT_ID" ]; then \
+		echo "Error: Pass either EMAIL or ACCOUNT_ID." >&2; \
+		exit 1; \
+	fi; \
+	case "$$ACTION" in \
+		grant) action_flag="--grant" ;; \
+		revoke) action_flag="--revoke" ;; \
+		*) \
+			echo "Usage: make set-admin (EMAIL=<email> | ACCOUNT_ID=<uuid>) ACTION=<grant|revoke> [APPLY=1]" >&2; \
+			exit 1 ;; \
+	esac; \
+	if [ -n "$$EMAIL" ]; then \
+		set -- --email "$$EMAIL"; \
+	else \
+		set -- --account-id "$$ACCOUNT_ID"; \
+	fi; \
+	set -- "$$@" "$$action_flag"; \
+	if [ "$$APPLY" = "1" ]; then set -- "$$@" --apply; fi; \
+	docker compose exec -T api python -m app.cli.set_admin "$$@" \
+	'
+
 prod-export-leads:
 	@./scripts/prod-ops.sh $(DRY_FLAG) export-leads
 
@@ -267,4 +300,17 @@ prod-change-plan:
 
 prod-resend-notifications:
 	@./scripts/prod-ops.sh $(DRY_FLAG) resend-notifications
+
+prod-set-admin:
+	@EMAIL='$(subst ','\'',$(EMAIL))' \
+	ACCOUNT_ID='$(subst ','\'',$(ACCOUNT_ID))' \
+	ACTION='$(subst ','\'',$(ACTION))' \
+	APPLY='$(subst ','\'',$(APPLY))' \
+	sh -e -c ' \
+	if [ -n "$$EMAIL" ]; then \
+		echo "Error: prod-set-admin accepts ACCOUNT_ID only (EMAIL is not allowed)." >&2; \
+		exit 1; \
+	fi; \
+	ACCOUNT_ID="$$ACCOUNT_ID" ACTION="$$ACTION" APPLY="$$APPLY" ./scripts/prod-ops.sh $(DRY_FLAG) set-admin \
+	'
 
