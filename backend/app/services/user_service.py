@@ -64,5 +64,6 @@ class UserService:
             email=user.email,
             display_name=user.display_name,
             role=user.role,
+            is_admin=user.is_admin,
             plan=build_user_plan_response(company),
         )

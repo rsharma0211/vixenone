@@ -25,6 +25,7 @@ class UserProfileResponse(BaseModel):
     email: str
     display_name: str
     role: UserRole
+    is_admin: bool = False
     plan: UserPlanResponse
 
     model_config = ConfigDict(from_attributes=True)

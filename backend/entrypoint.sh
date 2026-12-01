@@ -28,6 +28,9 @@ if [ "$1" = "ops" ]; then
         export-accounts)
             exec python -m app.cli.export_accounts_csv "$@"
             ;;
+        set-admin)
+            exec python -m app.cli.set_admin "$@"
+            ;;
         *)
             echo "Unknown ops command: $OPS_CMD" >&2
             exit 2
